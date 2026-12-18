@@ -1,0 +1,11 @@
+# Netlify 설정: 검색 엔진 제외 + MIAI 엔진 파일 형식
+/*
+  X-Robots-Tag: noindex, nofollow
+/miai/*.mjs
+  Content-Type: text/javascript; charset=utf-8
+/miai/*.wasm
+  Content-Type: application/wasm
+/miai/*.safetensors
+  Content-Type: application/octet-stream
+/manifest.webmanifest
+  Content-Type: application/manifest+json

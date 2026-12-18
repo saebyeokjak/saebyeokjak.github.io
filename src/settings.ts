@@ -1,0 +1,50 @@
+import type { PlaySettings } from './engine/human.ts';
+import type { GameLength } from './engine/rules.ts';
+import { DEFAULT_SEAT, type SeatSetup } from './opponents.ts';
+
+export interface AppSettings extends PlaySettings {
+  /** 한 번 탭으로 바로 버리기 (끄면 두 번 탭) */
+  oneTap: boolean;
+  speed: 'normal' | 'fast';
+  /** 패 모서리에 숫자(동·남… 포함) 표시 */
+  tileCorners: boolean;
+  lastLength: GameLength;
+  /** 상대 설정(하가·대면·상가) */
+  seats: SeatSetup[];
+  /** 랜덤 상대의 정체를 대국 중에도 보기 (끄면 대국이 끝난 뒤 공개) */
+  revealRandom: boolean;
+  /** 패 내는 소리 */
+  sound: boolean;
+}
+
+const KEY = 'saebyeokjak.settings';
+
+const DEFAULTS: AppSettings = {
+  autoHule: false,
+  noCall: false,
+  oneTap: false,
+  speed: 'normal',
+  tileCorners: false,
+  lastLength: 'hanchan',
+  seats: [DEFAULT_SEAT, DEFAULT_SEAT, DEFAULT_SEAT],
+  revealRandom: false,
+  sound: true,
+};
+
+export function loadSettings(): AppSettings {
+  try {
+    const s = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') };
+    if (!Array.isArray(s.seats) || s.seats.length !== 3) s.seats = DEFAULTS.seats;
+    s.seats = s.seats.map((x: SeatSetup) => ({ ...DEFAULT_SEAT, ...x }));
+    return s;
+  } catch {
+    return { ...DEFAULTS };
+  }
+}
+
+export function saveSettings(s: AppSettings) {
+  localStorage.setItem(KEY, JSON.stringify(s));
+}
+
+/** 엔진의 기본 대기(speed × 200ms). AI 생각 시간은 따로 더해진다. */
+export const speedValue = (s: AppSettings) => (s.speed === 'fast' ? 0.6 : 1.2);

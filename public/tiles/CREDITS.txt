@@ -1,0 +1,4 @@
+Tile glyphs: FluffyStuff's Riichi Mahjong Tiles
+https://github.com/FluffyStuff/riichi-mahjong-tiles
+License: CC0 1.0 (public domain) — https://creativecommons.org/publicdomain/zero/1.0/
+Files taken from the glyph set bundled with Miai Riichi Viewer (nanomena/miai-riichi-viewer).

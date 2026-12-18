@@ -1,0 +1,64 @@
+# 새벽작
+
+AI 3명과 끝없이 두는 4인 리치마작 웹앱 (휴대폰 홈 화면에 설치해서 사용).
+
+## 들어간 것
+- 작혼 단위전 규칙: 반장전/동풍전, 적도라 3장, 25,000점 시작·30,000점 반환, 우마 +15/+5/−5/−15
+- 상대 실력 4단계 (자리마다 따로)
+  - 입문: kobalab AI 옛 버전 0004 (패 효율만, 울기·오리기 없음)
+  - 초보: kobalab AI 최신 버전
+  - 중급: MIAI + 실수(많음 30% / 보통 18% / 적음 9% 확률로 차선수)
+  - 고수: MIAI 그대로
+- 중급·고수 성향 (MIAI 봇 A 공격 / B 밸런스 / C 수비)과 버릇 (울기·리치·다마·고타점, 강도 약·중·강)
+- 모든 항목에 랜덤(🎲). 랜덤으로 정해진 항목은 대국 중 가려 두고 끝나면 공개 (메뉴에서 바로 보기 가능)
+- 무한 대국, 자동 저장과 이어하기 (MIAI 자리 포함)
+- 상대 손패 뒷면 표시 (작공방 세로 화면 배치)
+- 세로·가로 화면, 치·퐁·깡·리치·론·쯔모·구종구패, 화료/유국/최종 결과 창
+- 설정: 패 모서리 숫자 표시, 자동 화료, 울기 안 함, 한 번 탭으로 버리기, 빠른 진행
+- 전적: 대국 수, 평균 순위, 1·4위율, 순위 분포, 최근 5판
+
+## MIAI 동작 방식
+- 처음 중급·고수와 둘 때 모델(51MB)을 한 번 내려받아 기기에 저장한다.
+- 워커 하나에 모델을 한 번만 올리고 AI 자리마다 세션을 연다.
+- WebGPU가 되면 신경망 계산은 GPU, 안 되면 WebAssembly(CPU). 주소 끝에 `?cpu` 를 붙이면 CPU로 강제.
+- 측정(이 PC): GPU 한 수 평균 약 0.09초, CPU 약 0.6초. GPU와 CPU 결과 확률 일치 확인.
+- MIAI가 실패하거나 둘 수 없는 수를 내면 그 자리에 같이 돌고 있는 kobalab AI가 대신 둔다.
+
+## 배포 (GitHub Pages)
+- `main` 브랜치에 올리면 `.github/workflows/deploy.yml` 이 빌드해서 GitHub Pages 에 자동 게시한다.
+- 저장소 Settings → Pages → Source 를 "GitHub Actions" 로 한 번 설정해야 한다.
+- 사이트는 `noindex` + robots.txt 로 검색에서 빠진다. (`public/_headers` 는 Netlify 용이라 Pages 에서는 쓰이지 않는다.)
+
+## 실행
+```
+npm install
+npm run dev      # 개발 서버 (http://localhost:5173)
+npm run build    # 배포용 파일 → dist/
+npm run sim      # kobalab AI 4명 한 판 + 이어하기 10회 검증
+node scripts/sim-miai.ts expert   # MIAI 고수 3명 동풍전 + 이어하기 검증 (CPU라 15분쯤)
+node scripts/sim-miai.ts mixed    # 입문·중급(울기)·고수(다마) 섞어서
+```
+
+## 구조
+- `src/engine/rules.ts`: 규칙, 역 이름 한글화
+- `src/engine/human.ts`: 내 자리 (선택지 계산 → 화면 응답 대기)
+- `src/engine/session.ts`: 대국 진행, 상대 생성, 패산·응답 기록, 저장/이어하기, 전적
+- `src/engine/legacy/`: kobalab AI 0004 (입문)
+- `src/ai/miai-core.ts`: Mikiri WebAssembly 래퍼 (CPU / GPU)
+- `src/ai/miai-player.ts`: kobalab 메시지 ↔ MJAI 변환, 실수·버릇 적용
+- `src/ai/miai.worker.ts`, `src/ai/miai-host.ts`: 브라우저 워커와 모델 내려받기
+- `src/ai/mikiri/`: Mikiri 웹 SDK의 WebGPU 백엔드 (MIT, 원본 그대로)
+- `src/opponents.ts`, `src/ui/OpponentSetup.tsx`: 상대 설정·랜덤
+- `public/miai/`: Mikiri 엔진(wasm), 셰이더, MIAI 모델, 라이선스
+- `public/tiles/`: 패 그림 (FluffyStuff Riichi Mahjong Tiles, CC0)
+
+## Mikiri 엔진 다시 빌드하기
+Emscripten 필요. nanomena/mikiri 저장소의 `bindings/web/build_wasm.sh` 에서 `emcc` 를 `em++` 로 바꿔 실행
+(최신 Emscripten은 C++ 링크에 em++ 이 필요). 결과 `dist/mikiri.mjs`, `mikiri.wasm`, `mikiri.json` 을 `public/miai/` 로.
+
+## 라이선스 메모
+- @kobalab/majiang-core, @kobalab/majiang-ai: MIT (Satoshi Kobayashi)
+- Mikiri 엔진·웹 SDK: MIT (nanomena) — `public/miai/MIKIRI-LICENSE.txt`, `src/ai/mikiri/LICENSE`
+- MIAI 모델 riichi-4p-2612: Miai Model License 1.0 — `public/miai/MODEL-LICENSE.txt`.
+  홈 화면 아래에 "Miai Mahjong by nanomena" 와 https://riichi.miai.moe/ 표기. 수정하지 않은 원본 가중치.
+- 패 그림: CC0

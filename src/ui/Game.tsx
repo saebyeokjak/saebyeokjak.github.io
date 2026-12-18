@@ -1,0 +1,648 @@
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
+import Majiang from '@kobalab/majiang-core';
+import type { GameSession } from '../engine/session.ts';
+import type { Pending } from '../engine/human.ts';
+import { windName, yakuName, pingjuName, handLimitName } from '../engine/rules.ts';
+import { Tile, parseMianzi, handTiles } from './tiles.tsx';
+import type { AppSettings } from '../settings.ts';
+import { opponentTags } from '../opponents.ts';
+import { playSound, unlockAudio } from './sound.ts';
+import type { Opponent } from '../engine/session.ts';
+
+interface Layout {
+  w: number;
+  h: number;
+  portrait: boolean;
+}
+
+function useLayout(): Layout {
+  const get = () => ({ w: window.innerWidth, h: window.innerHeight, portrait: window.innerHeight >= window.innerWidth });
+  const [l, setL] = useState<Layout>(get);
+  useEffect(() => {
+    const on = () => setL(get());
+    window.addEventListener('resize', on);
+    window.addEventListener('orientationchange', on);
+    return () => {
+      window.removeEventListener('resize', on);
+      window.removeEventListener('orientationchange', on);
+    };
+  }, []);
+  return l;
+}
+
+function useWakeLock() {
+  useEffect(() => {
+    let lock: any = null;
+    const req = async () => {
+      try {
+        lock = await (navigator as any).wakeLock?.request('screen');
+      } catch {
+        /* 지원 안 하면 무시 */
+      }
+    };
+    req();
+    const vis = () => document.visibilityState === 'visible' && req();
+    document.addEventListener('visibilitychange', vis);
+    return () => {
+      document.removeEventListener('visibilitychange', vis);
+      lock?.release?.();
+    };
+  }, []);
+}
+
+const CALLOUT: Record<string, string> = {
+  lizhi: '리치', rong: '론', zimo: '쯔모', peng: '퐁', chi: '치', gang: '깡',
+};
+
+const fmt = (n: number) => n.toLocaleString('ko-KR');
+const signed = (n: number) => (n > 0 ? '+' : '') + fmt(n);
+
+interface Props {
+  session: GameSession;
+  settings: AppSettings;
+  onSettings: (s: AppSettings) => void;
+  onHome: () => void;
+  onFinalChoice: (c: 'next' | 'home') => void;
+}
+
+export function GameScreen({ session, settings, onSettings, onHome, onFinalChoice }: Props) {
+  const [, force] = useReducer((x: number) => x + 1, 0);
+  useEffect(() => {
+    let raf = 0;
+    const un = session.subscribe(() => {
+      if (!raf) raf = requestAnimationFrame(() => { raf = 0; force(0); });
+    });
+    return () => { un(); cancelAnimationFrame(raf); };
+  }, [session]);
+  useEffect(() => {
+    // 콜아웃이 사라지도록 한 번 더 그린다
+    if (!session.callout) return;
+    const t = setTimeout(() => force(0), 1300);
+    return () => clearTimeout(t);
+  }, [session.callout]);
+  useWakeLock();
+  const soundOn = useRef(settings.sound);
+  soundOn.current = settings.sound;
+  useEffect(() => {
+    session.onEvent = (msg: any) => {
+      if (!soundOn.current) return;
+      if (msg.dapai) playSound(msg.dapai.p.includes('*') ? 'riichi' : 'discard');
+      else if (msg.fulou || msg.gang) playSound('call');
+    };
+    return () => { session.onEvent = () => {}; };
+  }, [session]);
+  const layout = useLayout();
+  const [menu, setMenu] = useState(false);
+
+  const human = session.human;
+  const model = human._model;
+  const me: number | undefined = human._menfeng;
+  if (me == null || !model.shoupai || model.shoupai.length < 4) {
+    return <div class="game loading"><div class="spinner">패를 섞는 중…</div></div>;
+  }
+
+  const names: string[] = session.game.model.player;
+  const icons = ['🙂', ...session.config.opponents.map((o) => o.icon)];
+  const opps: (Opponent | null)[] = [null, ...session.config.opponents];
+  const reveal = settings.revealRandom;
+  const pending = human.pending;
+
+  // ---- 크기 계산 ----
+  const { w, h, portrait } = layout;
+  const hw = portrait ? Math.min((w - 10) / 14.9, 46) : Math.min((w - 24) / 19, h * 0.13, 54);
+  const meldW = portrait ? hw * 0.72 : hw * 0.8;
+  const opp = [1, 2, 3].map((rel) => model.player_id[(me + rel) % 4]);
+
+  return (
+    <div class={'game ' + (portrait ? 'portrait' : 'landscape')} onPointerDown={unlockAudio}>
+      {portrait && (
+        <div class="top-bar">
+          {opp.map((id, i) => (
+            <span class="opp-chip" key={id}>
+              <em>{['하가', '대면', '상가'][i]}</em> {icons[id]} {names[id]}
+              <LevelTag o={opps[id]!} reveal={reveal} />
+            </span>
+          ))}
+        </div>
+      )}
+      <BoardWrap model={model} me={me} icons={icons} callout={session.callout} />
+
+      <button class="menu-btn" onClick={() => setMenu(true)} aria-label="메뉴">☰</button>
+
+      <Controls
+        key={pending ? pending.kind + model.shan?.paishu : 'none'}
+        pending={pending}
+        human={human}
+        hw={hw}
+        meldW={meldW}
+        portrait={portrait}
+        settings={settings}
+        model={model}
+        me={me}
+      />
+
+      {pending?.kind === 'hule' && (
+        <HuleDialog hule={pending.hule} model={model} names={names} me={me} onOk={() => human.respond()} />
+      )}
+      {pending?.kind === 'pingju' && (
+        <PingjuDialog pingju={pending.pingju} model={model} names={names} onOk={() => human.respond()} />
+      )}
+      {pending?.kind === 'jieju' && (
+        <FinalDialog paipu={pending.paipu} names={names} icons={icons} opps={opps}
+          onNext={() => { onFinalChoice('next'); human.respond(); }}
+          onHome={() => { onFinalChoice('home'); human.respond(); }} />
+      )}
+
+      {menu && (
+        <Menu settings={settings} onSettings={onSettings} onClose={() => setMenu(false)} opps={opps} names={names} icons={icons}
+          onHome={() => { setMenu(false); onHome(); }} />
+      )}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ 탁자
+
+/** 남은 공간을 재서 그 크기에 맞게 탁자를 그린다 */
+function BoardWrap(props: { model: any; me: number; icons: string[]; callout: GameSession['callout'] }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState<{ W: number; H: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    const measure = () => setSize({ W: el.clientWidth, H: el.clientHeight });
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <div class="board-wrap" ref={ref}>
+      {size && size.W > 50 && size.H > 50 && <Board W={size.W - 4} H={size.H - 4} {...props} />}
+    </div>
+  );
+}
+
+function Board({ W, H, model, me, icons, callout }: {
+  W: number; H: number; model: any; me: number; icons: string[]; callout: GameSession['callout'];
+}) {
+  // 가운데 상자 c, 버림패 한 장 폭 tw. 짧은 쪽 방향으로 상자 + 버림패 3줄이 들어가야 한다.
+  const short = Math.min(W, H);
+  const portrait = H >= W;
+  // 상대 손패(뒷면) 줄 두께. 작공방 세로 화면처럼 좌우 상대 손패는 화면 가장자리에 세로로 둔다.
+  const handT = Math.max(18, Math.min(32, short * 0.07));
+  // 가운데 상자(버림패 6장 폭) + 버림패 3줄 + 손패 줄이 반쪽 폭에 들어가야 한다
+  const fit = (half: number) => (half - 14) / 7.1;
+  const tw = Math.min(43, fit(short / 2 - (portrait ? handT : 0)), fit(Math.max(W, H) / 2 - handT));
+  const c = tw * 6;
+  const g = c * 0.04;
+  const strip = c * 0.17;
+  const L = Math.max(W, H);
+  const showCallout = callout && Date.now() - callout.at < 1300 ? callout : null;
+  const off = c / 2 + g + tw * 2.2;
+  const calloutPos = [
+    { left: W / 2, top: H / 2 + off }, { left: W / 2 + off, top: H / 2 },
+    { left: W / 2, top: H / 2 - off }, { left: W / 2 - off, top: H / 2 },
+  ];
+
+  return (
+    <div class="board" style={{ width: W + 'px', height: H + 'px' }}>
+      <div class="center" style={{ width: c + 'px', height: c + 'px' }}>
+        <div class="round" style={{ fontSize: c * 0.12 + 'px' }}>
+          {windName(model.zhuangfeng)} {model.jushu + 1}국
+        </div>
+        <div class="sticks" style={{ fontSize: c * 0.07 + 'px' }}>
+          {model.changbang}본장 · 공탁 {model.lizhibang} · 남은 {model.shan?.paishu ?? 0}
+        </div>
+        <div class="dora">
+          {(model.shan?.baopai ?? []).map((p: string, i: number) => <Tile key={i} p={p} w={c * 0.085} />)}
+        </div>
+      </div>
+
+      {[0, 1, 2, 3].map((l) => {
+        const rel = (l - me + 4) % 4;
+        const rot = [0, -90, 180, 90][rel];
+        const id = model.player_id[l];
+        const he: string[] = model.he[l]?._pai ?? [];
+        const shown = he.filter((p) => !/[+=-]$/.test(p));
+        const rows: string[][] = [shown.slice(0, 6), shown.slice(6, 12), shown.slice(12)];
+        const sp = model.shoupai[l];
+        const isTurn = model.lunban === l;
+        // 이 자리의 버림패가 뻗는 방향(화면 기준)의 남은 길이 → 부로 영역 폭
+        const room = (rel % 2 === 1 ? H : W) / 2 - c / 2 - g - 4;
+        return (
+          <div class="seat-layer" key={l}
+            style={{ width: L + 'px', height: L + 'px', left: (W - L) / 2 + 'px', top: (H - L) / 2 + 'px', transform: `rotate(${rot}deg)` }}>
+            <div class="river" style={{ left: L / 2 - c / 2 + 'px', top: L / 2 + c / 2 + g + 'px' }}>
+              {rows.map((row, ri) => (
+                <div class="river-row" key={ri}>
+                  {row.map((p, i) => (
+                    <Tile key={i} p={p} w={tw} side={p.includes('*')}
+                      class={(p.includes('_') ? 'tsumogiri' : '') + (ri * 6 + i === shown.length - 1 ? ' fresh' : '')} />
+                  ))}
+                </div>
+              ))}
+            </div>
+            <div class={'seat-strip' + (isTurn ? ' turn' : '') + (l === 0 ? ' dealer' : '')}
+              style={{ left: L / 2 - c / 2 + 'px', top: L / 2 + c / 2 - strip + 'px', width: c + 'px', height: strip + 'px', fontSize: strip * 0.52 + 'px' }}>
+              {sp?.lizhi && <span class="stick-lizhi" />}
+              <span class="wind">{windName(l)}</span>
+              <span class="who">{icons[id]}</span>
+              <span class="score">{fmt(model.defen[id] ?? 0)}</span>
+            </div>
+            {rel !== 0 && sp && <OppHand sp={sp} rel={rel} W={W} H={H} L={L} c={c} g={g} tw={tw} handT={handT} corner={!portrait && rel === 2} />}
+          </div>
+        );
+      })}
+
+      {showCallout && (
+        <div class="callout" key={showCallout.at}
+          style={{ left: calloutPos[(showCallout.l - me + 4) % 4].left + 'px', top: calloutPos[(showCallout.l - me + 4) % 4].top + 'px', fontSize: c * 0.3 + 'px' }}>
+          {CALLOUT[showCallout.name] ?? showCallout.name}!
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * 상대 손패(뒷면)와 부로를 탁자 가장자리에 한 줄로 놓는다(작공방 세로 화면 배치).
+ * 가로 화면의 대면만은 위쪽 모서리(버림패 왼쪽)에 놓아 버림패 자리를 줄이지 않는다.
+ */
+function OppHand({ sp, rel, W, H, L, c, g, tw, handT, corner }: {
+  sp: any; rel: number; W: number; H: number; L: number; c: number; g: number; tw: number; handT: number; corner: boolean;
+}) {
+  const melds: string[] = sp._fulou;
+  const zimo = sp._zimo && sp._zimo.length <= 2;
+  let n = sp._bingpai._ || 0;
+  for (const su of ['m', 'p', 's', 'z']) for (let k = 1; k < sp._bingpai[su].length; k++) n += sp._bingpai[su][k];
+  const closed = Math.max(0, n - (zimo ? 1 : 0));
+  // 너비 단위: 패 1장 = 1, 부로는 옆으로 누운 패 몫을 더한다
+  const units = closed + (zimo ? 1.3 : 0) + melds.reduce((a, m) => a + m.replace(/[^\d]/g, '').length + 0.6, 0) + 0.3;
+  // 버림패 3줄 바로 바깥(화면이 넓으면 가장자리까지 가지 않는다)
+  const riverOut = c / 2 + g + 3 * tw * 1.34 + 10;
+  const edge = Math.min((rel % 2 === 1 ? W : H) / 2, riverOut + handT + 12);
+  const along = rel % 2 === 1 ? H : W;
+  const w = corner
+    ? Math.min(handT / 1.34, tw * 0.85, (W / 2 - c / 2 - g - 10) / units)
+    : Math.min(handT / 1.34, tw * 0.95, (along - 2 * (handT + 10)) / units);
+  const top = L / 2 + edge - w * 1.34 - 2;
+  const left = corner ? L / 2 + c / 2 + g + 6 : L / 2 - (units * w) / 2;
+  return (
+    <div class="opp-hand" style={{ left: left + 'px', top: top + 'px' }}>
+      {Array.from({ length: closed }, (_, i) => <Tile key={'b' + i} p="_" w={w} back />)}
+      {zimo && <Tile key="z" p="_" w={w} back class="drawn-gap" />}
+      {melds.map((m, i) => <span class="opp-meld" key={i}><Meld m={m} w={w} /></span>)}
+    </div>
+  );
+}
+
+function Meld({ m, w }: { m: string; w: number }) {
+  return (
+    <div class="meld">
+      {parseMianzi(m).map((t, i) => <Tile key={i} p={t.p} w={w} side={t.side} back={t.back} />)}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ 손패와 버튼
+
+function Controls({ pending, human, hw, meldW, portrait, settings, model, me }: {
+  pending: Pending | null; human: any; hw: number; meldW: number; portrait: boolean;
+  settings: AppSettings; model: any; me: number;
+}) {
+  const [selected, setSelected] = useState<string | null>(null);
+  const [riichi, setRiichi] = useState(false);
+  const [choose, setChoose] = useState<{ kind: 'chi' | 'peng' | 'gang'; options: string[] } | null>(null);
+
+  const sp = model.shoupai[me];
+  const { tiles, zimo } = handTiles(sp);
+  const canDiscard = pending && (pending.kind === 'zimo' || pending.kind === 'discard');
+  const allowed: string[] = !canDiscard ? [] : riichi && pending!.kind === 'zimo' ? pending!.lizhi : pending!.dapai;
+
+  const discardNow = (reply: string) => {
+    human.respond({ dapai: reply + (riichi ? '*' : '') });
+    setSelected(null);
+    setRiichi(false);
+  };
+  const discard = (reply: string, key: string) => {
+    if (suppressClick.current) return;
+    if (!allowed.includes(reply)) return;
+    if (settings.oneTap || selected === key) discardNow(reply);
+    else setSelected(key);
+  };
+
+  // 드래그로 버리기: 패를 잡고 위로 끌어 올렸다 놓으면 버린다
+  const drag = useRef<{ el: HTMLElement; reply: string; x: number; y: number; id: number; moved: boolean } | null>(null);
+  const suppressClick = useRef(false);
+  const onDown = (e: PointerEvent) => {
+    const slot = (e.target as Element).closest('.hand-slot') as HTMLElement | null;
+    if (!slot || !canDiscard) return;
+    drag.current = { el: slot, reply: slot.dataset.r!, x: e.clientX, y: e.clientY, id: e.pointerId, moved: false };
+  };
+  const onMove = (e: PointerEvent) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    const dx = e.clientX - d.x, dy = e.clientY - d.y;
+    if (!d.moved) {
+      if (Math.hypot(dx, dy) < 8) return;
+      d.moved = true;
+      d.el.classList.add('dragging');
+      try {
+        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      } catch {
+        /* 이미 손을 뗀 포인터면 무시 */
+      }
+    }
+    d.el.style.transform = `translate(${dx}px, ${Math.min(dy, 12)}px)`;
+    d.el.classList.toggle('will-drop', -dy > Math.max(36, hw * 0.9) && allowed.includes(d.reply));
+  };
+  const onUp = (e: PointerEvent) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    drag.current = null;
+    if (!d.moved) return;
+    const dy = e.clientY - d.y;
+    d.el.style.transform = '';
+    d.el.classList.remove('dragging', 'will-drop');
+    suppressClick.current = true;
+    setTimeout(() => { suppressClick.current = false; }, 0);
+    if (-dy > Math.max(36, hw * 0.9) && allowed.includes(d.reply)) discardNow(d.reply);
+  };
+  const onCancel = () => {
+    const d = drag.current;
+    drag.current = null;
+    if (d) {
+      d.el.style.transform = '';
+      d.el.classList.remove('dragging', 'will-drop');
+    }
+  };
+
+  const buttons: { label: string; cls: string; act: () => void }[] = [];
+  if (pending?.kind === 'zimo' && !riichi) {
+    if (pending.hule) buttons.push({ label: '쯔모', cls: 'win', act: () => human.respond({ hule: '-' }) });
+    if (pending.lizhi.length) buttons.push({ label: '리치', cls: 'riichi', act: () => { setRiichi(true); setSelected(null); } });
+    if (pending.gang.length) {
+      buttons.push({
+        label: '깡', cls: 'call',
+        act: () => pending.gang.length === 1 ? human.respond({ gang: pending.gang[0] }) : setChoose({ kind: 'gang', options: pending.gang }),
+      });
+    }
+    if (pending.pingju) buttons.push({ label: '구종구패', cls: 'call', act: () => human.respond({ daopai: '-' }) });
+  }
+  if (pending?.kind === 'zimo' && riichi) {
+    buttons.push({ label: '리치 취소', cls: 'skip', act: () => { setRiichi(false); setSelected(null); } });
+  }
+  if (pending?.kind === 'call') {
+    if (pending.hule) buttons.push({ label: '론', cls: 'win', act: () => human.respond({ hule: '-' }) });
+    const opt = (kind: 'chi' | 'peng' | 'gang', label: string, list: string[]) => {
+      if (!list.length) return;
+      buttons.push({
+        label, cls: 'call',
+        act: () => list.length === 1 ? human.respond({ fulou: list[0] }) : setChoose({ kind, options: list }),
+      });
+    };
+    opt('chi', '치', pending.chi);
+    opt('peng', '퐁', pending.peng);
+    opt('gang', '깡', pending.gang);
+    buttons.push({ label: '패스', cls: 'skip', act: () => human.respond() });
+  }
+
+  const myMelds: string[] = sp._fulou;
+  const hint = riichi ? '리치할 때 버릴 패를 고르세요'
+    : canDiscard && !settings.oneTap && selected ? '한 번 더 누르면 버립니다' : '';
+
+  return (
+    <div class="controls">
+      <div class="action-row" style={{ minHeight: 54 + 'px' }}>
+        {hint && <div class="hint">{hint}</div>}
+        {choose ? (
+          <div class="choose">
+            {choose.options.map((m) => (
+              <button class="choice" key={m}
+                onClick={() => { setChoose(null); human.respond(choose.kind === 'gang' && pending?.kind === 'zimo' ? { gang: m } : { fulou: m }); }}>
+                <Meld m={m} w={hw * 0.6} />
+              </button>
+            ))}
+            <button class="act skip" onClick={() => setChoose(null)}>취소</button>
+          </div>
+        ) : (
+          buttons.map((b) => <button key={b.label} class={'act ' + b.cls} onClick={b.act}>{b.label}</button>)
+        )}
+      </div>
+      {portrait && myMelds.length > 0 && (
+        <div class="my-melds">
+          {myMelds.map((m, i) => <Meld key={i} m={m} w={meldW} />)}
+        </div>
+      )}
+      <div class="hand-row">
+        <div class="hand" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel}>
+          {tiles.map((p, i) => {
+            const key = 'h' + i;
+            const ok = allowed.includes(p);
+            return (
+              <span class="hand-slot" key={key} data-r={p}>
+                <Tile p={p} w={hw}
+                  class={(selected === key ? 'selected ' : '') + (canDiscard && !ok ? 'blocked' : '')}
+                  onClick={() => discard(p, key)} />
+              </span>
+            );
+          })}
+          {zimo && (
+            <div class="zimo-gap" style={{ width: hw * 0.35 + 'px' }} />
+          )}
+          {zimo && (
+            <span class="hand-slot" data-r={zimo + '_'}>
+              <Tile p={zimo} w={hw}
+                class={(selected === 'z' ? 'selected ' : '') + (canDiscard && !allowed.includes(zimo + '_') ? 'blocked' : '') + ' drawn'}
+                onClick={() => discard(zimo + '_', 'z')} />
+            </span>
+          )}
+        </div>
+        {!portrait && myMelds.length > 0 && (
+          <div class="my-melds inline">
+            {myMelds.map((m, i) => <Meld key={i} m={m} w={meldW} />)}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ 결과 창
+
+function seatName(model: any, names: string[], l: number) {
+  return names[model.player_id[l]];
+}
+
+function FenpeiList({ fenpei, model, names }: { fenpei: number[]; model: any; names: string[] }) {
+  return (
+    <div class="fenpei">
+      {[0, 1, 2, 3].map((l) => (
+        <div class="fp-row" key={l}>
+          <span>{windName(l)} · {seatName(model, names, l)}</span>
+          <span class={fenpei[l] > 0 ? 'plus' : fenpei[l] < 0 ? 'minus' : ''}>{fenpei[l] ? signed(fenpei[l]) : '±0'}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ShoupaiView({ str, w }: { str: string; w: number }) {
+  const sp = Majiang.Shoupai.fromString(str);
+  const { tiles, zimo } = handTiles(sp);
+  return (
+    <div class="shoupai-view">
+      {tiles.map((p, i) => <Tile key={i} p={p} w={w} />)}
+      {zimo && <div style={{ width: w * 0.3 + 'px' }} />}
+      {zimo && <Tile p={zimo} w={w} class="win-tile" />}
+      {sp._fulou.map((m: string, i: number) => <Meld key={'f' + i} m={m} w={w} />)}
+    </div>
+  );
+}
+
+function HuleDialog({ hule, model, names, me, onOk }: { hule: any; model: any; names: string[]; me: number; onOk: () => void }) {
+  const tsumo = hule.baojia == null;
+  const tw = Math.min(30, (window.innerWidth * 0.86) / 16);
+  const limit = handLimitName(hule.fanshu, hule.fu, hule.damanguan);
+  const mine = hule.l === me;
+  return (
+    <div class="dialog-back">
+      <div class={'dialog hule' + (mine ? ' mine' : '')}>
+        <div class="d-title">
+          <span class="who">{seatName(model, names, hule.l)}</span>
+          <span class="how">{tsumo ? '쯔모' : '론'}</span>
+          {!tsumo && <span class="from">← {seatName(model, names, hule.baojia)}</span>}
+        </div>
+        <ShoupaiView str={hule.shoupai} w={tw} />
+        <div class="dora-line">
+          <span>도라</span>
+          {(model.shan?.baopai ?? []).map((p: string, i: number) => <Tile key={i} p={p} w={tw * 0.8} />)}
+          {hule.fubaopai && <span>뒷도라</span>}
+          {(hule.fubaopai ?? []).map((p: string, i: number) => <Tile key={'u' + i} p={p} w={tw * 0.8} />)}
+        </div>
+        <div class="yaku">
+          {(hule.hupai ?? []).map((y: any, i: number) => (
+            <div class="yaku-row" key={i}>
+              <span>{yakuName(y.name)}</span>
+              <span>{typeof y.fanshu === 'number' ? `${y.fanshu}판` : y.fanshu.length > 1 ? `${y.fanshu.length}배 역만` : '역만'}</span>
+            </div>
+          ))}
+        </div>
+        <div class="total">
+          {hule.damanguan ? '' : `${hule.fu}부 ${hule.fanshu}판 `}
+          {limit && <b class="limit">{limit} </b>}
+          <b>{fmt(hule.defen)}점</b>
+        </div>
+        <FenpeiList fenpei={hule.fenpei} model={model} names={names} />
+        <button class="primary" onClick={onOk}>확인</button>
+      </div>
+    </div>
+  );
+}
+
+function PingjuDialog({ pingju, model, names, onOk }: { pingju: any; model: any; names: string[]; onOk: () => void }) {
+  const tw = Math.min(24, (window.innerWidth * 0.86) / 17);
+  return (
+    <div class="dialog-back">
+      <div class="dialog pingju">
+        <div class="d-title"><span class="how">{pingjuName(pingju.name)}</span></div>
+        <div class="tenpai-list">
+          {[0, 1, 2, 3].map((l) => (
+            <div class="tp-row" key={l}>
+              <div class="tp-name">{seatName(model, names, l)} <em>{pingju.shoupai[l] ? '텐파이' : '노텐'}</em></div>
+              {pingju.shoupai[l] && <ShoupaiView str={pingju.shoupai[l]} w={tw} />}
+            </div>
+          ))}
+        </div>
+        <FenpeiList fenpei={pingju.fenpei} model={model} names={names} />
+        <button class="primary" onClick={onOk}>확인</button>
+      </div>
+    </div>
+  );
+}
+
+function LevelTag({ o, reveal }: { o: Opponent; reveal: boolean }) {
+  const t = opponentTags(o, reveal)[0];
+  return <b class={'lv-tag ' + (t === '?' ? '' : o.level)}>{t}</b>;
+}
+
+function FinalDialog({ paipu, names, icons, opps, onNext, onHome }: {
+  paipu: any; names: string[]; icons: string[]; opps: (Opponent | null)[]; onNext: () => void; onHome: () => void;
+}) {
+  const order = [0, 1, 2, 3].sort((a, b) => paipu.rank[a] - paipu.rank[b]);
+  return (
+    <div class="dialog-back">
+      <div class="dialog final">
+        <div class="d-title"><span class="how">대국 종료</span></div>
+        <div class="ranking">
+          {order.map((id) => (
+            <div class={'rank-row' + (id === 0 ? ' me' : '')} key={id}>
+              <span class="rank">{paipu.rank[id]}위</span>
+              <span class="name">{icons[id]} {names[id]}</span>
+              <span class="defen">{fmt(paipu.defen[id])}</span>
+              <span class={'pt ' + (+paipu.point[id] >= 0 ? 'plus' : 'minus')}>{+paipu.point[id] > 0 ? '+' : ''}{paipu.point[id]}</span>
+              {opps[id] && (
+                <span class="tags">{opponentTags(opps[id]!, true).join(' · ')}{opps[id]!.hidden?.length ? ' 🎲' : ''}</span>
+              )}
+            </div>
+          ))}
+        </div>
+        <div class="final-btns">
+          <button class="secondary" onClick={onHome}>홈으로</button>
+          <button class="primary" onClick={onNext}>다음 판 ▶</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Menu({ settings, onSettings, onClose, onHome, opps, names, icons }: {
+  settings: AppSettings; onSettings: (s: AppSettings) => void; onClose: () => void; onHome: () => void;
+  opps: (Opponent | null)[]; names: string[]; icons: string[];
+}) {
+  const anyHidden = opps.some((o) => o?.hidden?.length);
+  const toggle = (k: typeof toggleKeys[number]) => onSettings({ ...settings, [k]: !settings[k] });
+  const rows: [typeof toggleKeys[number], string][] = [
+    ['tileCorners', '패 모서리 숫자 표시'], ['autoHule', '자동 화료'], ['noCall', '울기 안 함 (치·퐁·깡 묻지 않기)'], ['oneTap', '한 번 탭으로 버리기'], ['sound', '효과음'],
+  ];
+  return (
+    <div class="dialog-back" onClick={onClose}>
+      <div class="dialog menu" onClick={(e) => e.stopPropagation()}>
+        <div class="d-title"><span class="how">상대</span></div>
+        <div class="opp-info">
+          {[1, 2, 3].map((id) => (
+            <div class="opp-info-row" key={id}>
+              <span>{icons[id]} {names[id]}</span>
+              <span class="tags">{opponentTags(opps[id]!, settings.revealRandom).map((t) => <span key={t}>{t}</span>)}</span>
+            </div>
+          ))}
+        </div>
+        {anyHidden && (
+          <label class="switch-row">
+            <span>랜덤 상대 정체 지금 보기</span>
+            <input type="checkbox" checked={settings.revealRandom}
+              onChange={() => onSettings({ ...settings, revealRandom: !settings.revealRandom })} />
+          </label>
+        )}
+        <div class="d-title"><span class="how">설정</span></div>
+        {rows.map(([k, label]) => (
+          <label class="switch-row" key={k}>
+            <span>{label}</span>
+            <input type="checkbox" checked={settings[k]} onChange={() => toggle(k)} />
+          </label>
+        ))}
+        <label class="switch-row">
+          <span>빠른 진행</span>
+          <input type="checkbox" checked={settings.speed === 'fast'}
+            onChange={() => onSettings({ ...settings, speed: settings.speed === 'fast' ? 'normal' : 'fast' })} />
+        </label>
+        <p class="note">대국은 자동 저장됩니다. 홈으로 나가도 이어할 수 있어요.</p>
+        <div class="final-btns">
+          <button class="secondary" onClick={onHome}>홈으로</button>
+          <button class="primary" onClick={onClose}>계속하기</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+const toggleKeys = ['tileCorners', 'autoHule', 'noCall', 'oneTap', 'sound'] as const;

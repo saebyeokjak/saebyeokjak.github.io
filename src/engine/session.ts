@@ -1,0 +1,360 @@
+import Majiang from '@kobalab/majiang-core';
+import AI from '@kobalab/majiang-ai';
+import { makeRule, type GameLength } from './rules.ts';
+import { HumanPlayer, type PlaySettings } from './human.ts';
+import LegacyAI from './legacy/player-0004.js';
+import { MiaiPlayer, type Habit, type MiaiBackend } from '../ai/miai-player.ts';
+import type { SeatSetup } from '../opponents.ts';
+
+/** 입문(kobalab 0004) / 초보(kobalab 최신) / 중급(MIAI + 실수) / 고수(MIAI) */
+export type Level = 'intro' | 'beginner' | 'mid' | 'expert';
+export type Style = 'A' | 'B' | 'C';
+export type OpponentField = 'level' | 'mistake' | 'style' | 'habit' | 'power';
+
+export interface Opponent {
+  name: string;
+  icon: string;
+  level: Level;
+  /** 중급 실수 정도: 1 많음 / 2 보통 / 3 적음 */
+  mistake?: 1 | 2 | 3;
+  /** 중급·고수 성향: A 공격 / B 밸런스 / C 수비 */
+  style?: Style;
+  habit?: Habit;
+  power?: 1 | 2 | 3;
+  /** 랜덤으로 정해져 대국 중엔 가려 둘 항목 */
+  hidden?: OpponentField[];
+}
+
+export const MISTAKE_RATE = { 1: 0.3, 2: 0.18, 3: 0.09 } as const;
+export const usesMiai = (o: Opponent) => o.level === 'mid' || o.level === 'expert';
+
+function createOpponent(o: Opponent, length: GameLength, miai?: MiaiBackend): any {
+  if (o.level === 'intro') return new LegacyAI();
+  if (usesMiai(o) && miai) {
+    return new MiaiPlayer(miai, {
+      bot: o.style ?? 'B',
+      mistake: o.level === 'mid' ? MISTAKE_RATE[o.mistake ?? 2] : 0,
+      habit: o.habit ?? 'none',
+      power: o.power ?? 2,
+      eastOnly: length === 'tonpu',
+    });
+  }
+  return new AI();
+}
+
+export interface GameConfig {
+  length: GameLength;
+  /** 내 오른쪽부터가 아니라 플레이어 번호 1,2,3 의 상대 */
+  opponents: Opponent[];
+  /** 설정 화면에서 고른 값(랜덤 포함). 다음 판에서 랜덤을 새로 뽑을 때 쓴다 */
+  seats?: SeatSetup[];
+}
+
+/** 껐다 켜도 이어서 둘 수 있도록 저장하는 내용: 패산 + 모든 자리의 응답 기록 */
+export interface SaveData {
+  v: 1;
+  config: GameConfig;
+  qijia: number;
+  title: string;
+  startedAt: number;
+  walls: string[][];
+  replies: (Record<string, string> | null)[][];
+}
+
+export interface HistoryEntry {
+  at: number;
+  length: GameLength;
+  names: string[];
+  rank: number[];
+  point: string[];
+  defen: number[];
+  opponents?: Opponent[];
+}
+
+export interface Storage {
+  get(key: string): string | null;
+  set(key: string, value: string): void;
+  remove(key: string): void;
+}
+
+export const SAVE_KEY = 'saebyeokjak.current';
+export const HISTORY_KEY = 'saebyeokjak.history';
+
+export const browserStorage: Storage = {
+  get: (k) => localStorage.getItem(k),
+  set: (k, v) => localStorage.setItem(k, v),
+  remove: (k) => localStorage.removeItem(k),
+};
+
+export function loadSave(storage: Storage): SaveData | null {
+  try {
+    const raw = storage.get(SAVE_KEY);
+    if (!raw) return null;
+    const d = JSON.parse(raw);
+    return d && d.v === 1 ? d : null;
+  } catch {
+    return null;
+  }
+}
+
+export function loadHistory(storage: Storage): HistoryEntry[] {
+  try {
+    return JSON.parse(storage.get(HISTORY_KEY) || '[]');
+  } catch {
+    return [];
+  }
+}
+
+const REPLY_FN: Record<string, string> = {
+  kaiju: 'reply_kaiju', qipai: 'reply_qipai', zimo: 'reply_zimo',
+  dapai: 'reply_dapai', fulou: 'reply_fulou', gang: 'reply_gang',
+  gangzimo: 'reply_zimo', hule: 'reply_hule', pingju: 'reply_pingju',
+};
+
+/**
+ * 엔진과 각 자리 사이에 끼어 응답을 기록하고, 이어하기 때는 기록을 그대로 돌려준다.
+ * 기록이 끝나는 지점부터는 실제 플레이어(AI 또는 나)에게 넘긴다.
+ */
+class SeatProxy {
+  inner: any;
+  log: (Record<string, string> | null)[];
+  session: GameSession;
+  idx = 0;
+  isHuman: boolean;
+  seat = 0;
+
+  constructor(inner: any, log: (Record<string, string> | null)[], session: GameSession, isHuman: boolean) {
+    this.inner = inner;
+    this.log = log;
+    this.session = session;
+    this.isHuman = isHuman;
+  }
+
+  setSeat(i: number) {
+    this.seat = i;
+    return this;
+  }
+
+  action(msg: any, cb?: (r?: any) => void) {
+    if (!cb) {
+      this.inner.action(msg);
+      if (this.isHuman) {
+        if (this.session.live) this.session.onEvent(msg);
+        this.session.emit();
+      }
+      return;
+    }
+    if (this.idx < this.log.length) {
+      const r = this.log[this.idx++];
+      this.inner.action(msg);
+      cb(r ?? undefined);
+      return;
+    }
+    this.session.goLive();
+    const my = this.idx++;
+    const start = Date.now();
+    const think = this.isHuman ? 0 : this.session.thinkTime(msg, this.seat);
+    if (this.isHuman) this.session.onEvent(msg);
+    this.inner.action(msg, (reply?: Record<string, string>) => {
+      this.log[my] = reply ?? null;
+      this.session.scheduleSave();
+      // 사람처럼 생각하는 시간: 계산이 일찍 끝나도 조금 기다렸다 낸다
+      const wait = think - (Date.now() - start);
+      if (wait > 0) setTimeout(() => { if (!this.session.disposed) cb(reply); }, wait);
+      else cb(reply);
+    });
+    if (this.isHuman) this.session.emit();
+  }
+}
+
+export interface Callout {
+  name: string;
+  /** 자리(바람) 번호 */
+  l: number;
+  at: number;
+}
+
+export class GameSession {
+  data: SaveData;
+  human: HumanPlayer;
+  game: any;
+  storage: Storage;
+  live = false;
+  ended = false;
+  callout: Callout | null = null;
+  onFinish: (paipu: any) => void = () => {};
+  /** 내 자리에 오는 모든 게임 메시지(소리 내기용). 실제 진행 중일 때만 */
+  onEvent: (msg: any) => void = () => {};
+  disposed = false;
+  private listeners = new Set<() => void>();
+  private saveTimer: any = null;
+  private wallIndex = 0;
+  private inners: any[] = [];
+
+  constructor(opts: {
+    config?: GameConfig;
+    saved?: SaveData;
+    settings: PlaySettings;
+    storage: Storage;
+    seat0?: any;
+    speed?: number;
+    miai?: MiaiBackend;
+  }) {
+    this.storage = opts.storage;
+    const cfg = opts.saved?.config ?? opts.config!;
+    this.data = opts.saved ?? {
+      v: 1,
+      config: cfg,
+      qijia: Math.floor(Math.random() * 4),
+      title: '새벽작\n' + new Date().toLocaleString('ko-KR'),
+      startedAt: Date.now(),
+      walls: [],
+      replies: [[], [], [], []],
+    };
+    this.human = new HumanPlayer(opts.settings);
+    this.human.listener = () => this.emit();
+    const inners = [opts.seat0 ?? this.human, ...cfg.opponents.map((o) => createOpponent(o, cfg.length, opts.miai))];
+    this.inners = inners;
+    const proxies = inners.map((p, i) => new SeatProxy(p, this.data.replies[i], this, i === 0 && !opts.seat0).setSeat(i));
+
+    const self = this;
+    const rule = makeRule(cfg.length);
+    class RecordingGame extends Majiang.Game {
+      constructor(...args: any[]) {
+        super(...args);
+      }
+      qipai() {
+        const shan = new Majiang.Shan(rule);
+        const n = self.wallIndex++;
+        if (n < self.data.walls.length) {
+          shan._pai = self.data.walls[n].slice();
+          shan._baopai = [shan._pai[4]];
+          shan._fubaopai = rule['裏ドラあり'] ? [shan._pai[9]] : null;
+        } else {
+          self.data.walls.push(shan._pai.slice());
+          self.scheduleSave();
+        }
+        super.qipai(shan);
+      }
+    }
+    this.game = new RecordingGame(proxies, (paipu: any) => this.finish(paipu), rule, this.data.title);
+    this.game.model.player = ['나', ...cfg.opponents.map((o) => o.name)];
+    this.game.handler = () => this.recordResult();
+    this.game.speed = opts.speed ?? 2;
+    this.game.view = {
+      kaiju() {}, redraw() {}, update() {}, summary() {},
+      say: (name: string, l: number) => {
+        this.callout = { name, l, at: Date.now() };
+        this.emit();
+      },
+    };
+  }
+
+  get config() { return this.data.config; }
+
+  subscribe(fn: () => void) {
+    this.listeners.add(fn);
+    return () => { this.listeners.delete(fn); };
+  }
+
+  emit() {
+    for (const fn of this.listeners) fn();
+  }
+
+  goLive() {
+    this.live = true;
+  }
+
+  set speed(n: number) { this.game.speed = n; }
+
+  /**
+   * AI 가 자기 차례에 생각하는 시간(ms). 매번 조금씩 달라서 기계적인 박자를 없앤다.
+   * 리치 중에는 쯔모기리라 짧게, 남의 패에 대한 응답(울기 여부)은 기다리지 않는다.
+   */
+  thinkTime(msg: any, seat: number): number {
+    const sp = this.game.speed;
+    if (!sp) return 0;
+    const m = this.game.model;
+    const turn = msg.zimo ?? msg.gangzimo ?? msg.fulou;
+    if (!turn || m.player_id[turn.l] !== seat) return 0;
+    const fast = sp < 1;
+    const lizhi = m.shoupai[turn.l]?.lizhi;
+    const [lo, hi] = lizhi ? (fast ? [120, 220] : [250, 450]) : fast ? [150, 450] : [350, 1150];
+    // 대부분은 짧게, 가끔 길게
+    return lo + (hi - lo) * Math.pow(Math.random(), 1.8);
+  }
+
+  /** 새 대국이면 바로 시작, 저장된 대국이면 기록을 빠르게 다시 돌린 뒤 이어서 시작 */
+  start() {
+    const g = this.game;
+    const resuming = this.data.replies.some((r) => r.length > 0);
+    if (!resuming) {
+      this.live = true;
+      g.kaiju(this.data.qijia);
+      return;
+    }
+    const view = g.view;
+    g.view = null;
+    g._sync = true;
+    g.kaiju(this.data.qijia);
+    let guard = 0;
+    while (!this.live && guard++ < 200000) {
+      const fn = REPLY_FN[g._status];
+      if (!fn) break;
+      if (g._reply.filter((x: any) => x).length < 4) break;
+      g[fn]();
+    }
+    g._sync = false;
+    g.view = view;
+    if (g._reply.filter((x: any) => x).length === 4 && !g._timeout_id) {
+      g._timeout_id = setTimeout(() => g.next(), 0);
+    }
+    this.emit();
+  }
+
+  scheduleSave() {
+    if (this.ended || this.saveTimer) return;
+    this.saveTimer = setTimeout(() => this.saveNow(), 250);
+  }
+
+  saveNow() {
+    if (this.saveTimer) clearTimeout(this.saveTimer);
+    this.saveTimer = null;
+    if (this.ended) return;
+    this.storage.set(SAVE_KEY, JSON.stringify(this.data));
+  }
+
+  /** 대국 종료(최종 결과가 나온 순간): 전적에 남기고 이어하기 저장은 지운다 */
+  private recordResult() {
+    if (this.ended) return;
+    this.ended = true;
+    if (this.saveTimer) clearTimeout(this.saveTimer);
+    this.saveTimer = null;
+    this.storage.remove(SAVE_KEY);
+    const p = this.game._paipu;
+    const hist = loadHistory(this.storage);
+    hist.push({
+      at: Date.now(),
+      length: this.data.config.length,
+      names: this.game.model.player.slice(),
+      rank: p.rank.slice(),
+      point: p.point.slice(),
+      defen: p.defen.slice(),
+      opponents: this.data.config.opponents,
+    });
+    this.storage.set(HISTORY_KEY, JSON.stringify(hist.slice(-1000)));
+  }
+
+  private finish(paipu: any) {
+    this.onFinish(paipu);
+  }
+
+  /** 대국을 멈춘다(홈으로 나갈 때). 저장은 그대로 남는다. */
+  dispose() {
+    this.disposed = true;
+    this.saveNow();
+    this.game.stop();
+    for (const p of this.inners) p.dispose?.();
+    this.listeners.clear();
+  }
+}
