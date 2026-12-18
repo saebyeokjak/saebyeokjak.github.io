@@ -15,6 +15,8 @@ export interface AppSettings extends PlaySettings {
   revealRandom: boolean;
   /** 패 내는 소리 */
   sound: boolean;
+  /** 추천 보기(연습). 켠 채 둔 대국은 전적에서 따로 센다 */
+  hints: boolean;
 }
 
 const KEY = 'saebyeokjak.settings';
@@ -29,6 +31,7 @@ const DEFAULTS: AppSettings = {
   seats: [DEFAULT_SEAT, DEFAULT_SEAT, DEFAULT_SEAT],
   revealRandom: false,
   sound: true,
+  hints: false,
 };
 
 export function loadSettings(): AppSettings {

@@ -7,6 +7,7 @@ import { LENGTH_LABEL, type GameLength } from '../engine/rules.ts';
 import { loadSettings, saveSettings, speedValue, type AppSettings } from '../settings.ts';
 import { resolveSeats, hasRandom, LEVEL_LABEL } from '../opponents.ts';
 import { miaiHost, modelCached, MODEL_MB, type LoadState } from '../ai/miai-host.ts';
+import type { MiaiBackend } from '../ai/miai-player.ts';
 import { OpponentSetup } from './OpponentSetup.tsx';
 import { GameScreen } from './Game.tsx';
 import { preloadTiles } from './tiles.tsx';
@@ -61,7 +62,7 @@ export function App() {
 
   const begin = (opts: LaunchOpts) => {
     const cur = settingsRef.current;
-    const s = new GameSession({ ...opts, settings: cur, storage: browserStorage, speed: speedValue(cur), miai: miaiHost });
+    const s = new GameSession({ ...opts, settings: cur, storage: browserStorage, speed: speedValue(cur), miai: miaiHost, advisorBackend });
     s.onFinish = () => {
       setHistory(loadHistory(browserStorage));
       if (finalChoice.current === 'next') {
@@ -124,6 +125,16 @@ export function App() {
 
 type LaunchOpts = { config?: GameConfig; saved?: SaveData };
 
+/** 추천용 MIAI 창구: 모델이 이미 이 기기에 있을 때만 쓴다(추천 때문에 51MB 를 몰래 받지 않는다). 없으면 kobalab AI 가 추천한다. */
+const advisorBackend: MiaiBackend = {
+  open: async (seat, bot, eastOnly) => {
+    if (miaiHost.state.status !== 'ready' && !(await modelCached())) throw new Error('MIAI 모델 없음');
+    return miaiHost.open(seat, bot, eastOnly);
+  },
+  feed: (sid, events) => miaiHost.feed(sid, events),
+  close: (sid) => miaiHost.close(sid),
+};
+
 function Prep({ phase, onDownload, onFallback, onCancel }: {
   phase: 'ask' | 'loading' | 'error'; onDownload: () => void; onFallback: () => void; onCancel: () => void;
 }) {
@@ -173,9 +184,12 @@ function Home({ save, history, settings, onSeats, onResume, onStart }: {
   onStart: (length: GameLength) => void;
 }) {
   const [length, setLength] = useState<GameLength>(settings.lastLength);
-  const n = history.length;
-  const ranks = [1, 2, 3, 4].map((r) => history.filter((h) => h.rank[0] === r).length);
-  const avg = n ? history.reduce((a, h) => a + h.rank[0], 0) / n : 0;
+  // 추천을 본 연습 대국은 전적에서 뺀다
+  const serious = history.filter((h) => !h.practice);
+  const practiceN = history.length - serious.length;
+  const n = serious.length;
+  const ranks = [1, 2, 3, 4].map((r) => serious.filter((h) => h.rank[0] === r).length);
+  const avg = n ? serious.reduce((a, h) => a + h.rank[0], 0) / n : 0;
   const recent = history.slice(-5).reverse();
 
   return (
@@ -230,13 +244,14 @@ function Home({ save, history, settings, onSeats, onResume, onStart }: {
                 <div class="recent-row" key={h.at}>
                   <span>{new Date(h.at).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' })}</span>
                   <span>{LENGTH_LABEL[h.length]}</span>
-                  <span class={'r r' + h.rank[0]}>{h.rank[0]}위</span>
+                  <span class={'r r' + h.rank[0]}>{h.rank[0]}위{h.practice ? ' 💡' : ''}</span>
                   <span>{h.defen[0].toLocaleString('ko-KR')}</span>
                 </div>
               ))}
             </div>
           </>
         )}
+        {practiceN > 0 && <p class="note">💡 추천을 보며 둔 연습 대국 {practiceN}판은 위 전적에서 뺐어요.</p>}
       </section>
       <footer class="credit">
         kobalab 마작 엔진·AI(MIT) · 중급·고수 AI: <a href="https://riichi.miai.moe/" target="_blank" rel="noopener">Miai Mahjong by nanomena</a>

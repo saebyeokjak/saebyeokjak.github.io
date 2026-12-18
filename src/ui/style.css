@@ -246,8 +246,10 @@ body.show-corners .tile:not(.side) .glyph { transform: translate(6%, 7%) scale(0
 .zimo-gap { flex: none; }
 .my-melds.inline { padding: 0; }
 
-.landscape .action-row { position: absolute; right: 8px; bottom: calc(env(safe-area-inset-bottom) + 18px + 15vh); flex-direction: column; align-items: flex-end; z-index: 4; }
-.landscape .action-row .hint { position: static; }
+/* 가로 화면: 버튼은 내 손패 바로 위 오른쪽(작혼처럼) */
+.landscape .controls { position: relative; }
+.landscape .action-row { position: absolute; right: 12px; bottom: calc(100% - 6px); flex-direction: row; align-items: center; z-index: 4; min-height: 0 !important; }
+.landscape .action-row .hint { position: static; margin-right: 6px; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); }
 
 /* 결과 창 */
 .dialog-back {
@@ -449,3 +451,27 @@ body.show-corners .tile:not(.side) .glyph { transform: translate(6%, 7%) scale(0
 .hand-slot.dragging { position: relative; z-index: 20; transition: none; filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.45)); }
 .hand-slot.will-drop .tile { outline: 3px solid rgba(255, 178, 122, 0.95); outline-offset: 1px; }
 .hand-slot:not(.dragging) { transition: transform 0.15s ease-out; }
+
+/* 오야(친) 표시 */
+.oya-badge {
+  display: inline-block; font-style: normal; font-weight: 900; line-height: 1;
+  padding: 0.18em 0.4em; border-radius: 0.5em; font-size: 0.72em;
+  background: linear-gradient(180deg, #ffcf6e, #ff8a3d); color: #3a1400;
+  box-shadow: 0 0 0.6em rgba(255, 160, 70, 0.8);
+}
+.opp-chip .oya-badge { font-size: 11px; margin-left: 4px; }
+.seat-strip.dealer { border-left: 3px solid #ffb05a; border-radius: 4px; }
+
+/* 고른 패와 같은 패: 버림패·부로에 색이 들어온다 */
+.tile.match::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: rgba(255, 140, 40, 0.38); box-shadow: inset 0 0 0 2px rgba(255, 120, 30, 0.9);
+}
+
+/* 추천 */
+.hand .tile.recommend { box-shadow: 0 0.12em 0 #cdbb8e, 0 0 0 3px #4fe3a0, 0 0 0.9em rgba(79, 227, 160, 0.9); }
+.hand .tile.recommend::before {
+  content: '💡'; position: absolute; top: 1px; right: 1px; font-size: 1.1em; line-height: 1; pointer-events: none; z-index: 2;
+}
+.act.recommend { outline: 3px solid #4fe3a0; outline-offset: 2px; box-shadow: 0 0 14px rgba(79, 227, 160, 0.9); }
+.rec-label { color: #8ff0c4 !important; }

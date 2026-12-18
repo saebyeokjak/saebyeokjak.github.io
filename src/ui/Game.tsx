@@ -93,6 +93,8 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
   }, [session]);
   const layout = useLayout();
   const [menu, setMenu] = useState(false);
+  /** 손에서 고른 패: 같은 패가 버림패·부로에서 색으로 보인다 */
+  const [focus, setFocus] = useState<string | null>(null);
 
   const human = session.human;
   const model = human._model;
@@ -121,11 +123,12 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
             <span class="opp-chip" key={id}>
               <em>{['하가', '대면', '상가'][i]}</em> {icons[id]} {names[id]}
               <LevelTag o={opps[id]!} reveal={reveal} />
+              {model.player_id[0] === id && <b class="oya-badge">오야</b>}
             </span>
           ))}
         </div>
       )}
-      <BoardWrap model={model} me={me} icons={icons} callout={session.callout} />
+      <BoardWrap model={model} me={me} icons={icons} callout={session.callout} focus={focus} />
 
       <button class="menu-btn" onClick={() => setMenu(true)} aria-label="메뉴">☰</button>
 
@@ -139,6 +142,8 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
         settings={settings}
         model={model}
         me={me}
+        hint={settings.hints ? session.hint : null}
+        onFocus={setFocus}
       />
 
       {pending?.kind === 'hule' && (
@@ -164,7 +169,7 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
 // ------------------------------------------------------------------ 탁자
 
 /** 남은 공간을 재서 그 크기에 맞게 탁자를 그린다 */
-function BoardWrap(props: { model: any; me: number; icons: string[]; callout: GameSession['callout'] }) {
+function BoardWrap(props: { model: any; me: number; icons: string[]; callout: GameSession['callout']; focus: string | null }) {
   const ref = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<{ W: number; H: number } | null>(null);
   useLayoutEffect(() => {
@@ -182,8 +187,8 @@ function BoardWrap(props: { model: any; me: number; icons: string[]; callout: Ga
   );
 }
 
-function Board({ W, H, model, me, icons, callout }: {
-  W: number; H: number; model: any; me: number; icons: string[]; callout: GameSession['callout'];
+function Board({ W, H, model, me, icons, callout, focus }: {
+  W: number; H: number; model: any; me: number; icons: string[]; callout: GameSession['callout']; focus: string | null;
 }) {
   // 가운데 상자 c, 버림패 한 장 폭 tw. 짧은 쪽 방향으로 상자 + 버림패 3줄이 들어가야 한다.
   const short = Math.min(W, H);
@@ -237,7 +242,7 @@ function Board({ W, H, model, me, icons, callout }: {
                 <div class="river-row" key={ri}>
                   {row.map((p, i) => (
                     <Tile key={i} p={p} w={tw} side={p.includes('*')}
-                      class={(p.includes('_') ? 'tsumogiri' : '') + (ri * 6 + i === shown.length - 1 ? ' fresh' : '')} />
+                      class={(p.includes('_') ? 'tsumogiri' : '') + (ri * 6 + i === shown.length - 1 ? ' fresh' : '') + (focus && sameTile(p, focus) ? ' match' : '')} />
                   ))}
                 </div>
               ))}
@@ -245,11 +250,12 @@ function Board({ W, H, model, me, icons, callout }: {
             <div class={'seat-strip' + (isTurn ? ' turn' : '') + (l === 0 ? ' dealer' : '')}
               style={{ left: L / 2 - c / 2 + 'px', top: L / 2 + c / 2 - strip + 'px', width: c + 'px', height: strip + 'px', fontSize: strip * 0.52 + 'px' }}>
               {sp?.lizhi && <span class="stick-lizhi" />}
+              {l === 0 && <span class="oya-badge">오야</span>}
               <span class="wind">{windName(l)}</span>
               <span class="who">{icons[id]}</span>
               <span class="score">{fmt(model.defen[id] ?? 0)}</span>
             </div>
-            {rel !== 0 && sp && <OppHand sp={sp} rel={rel} W={W} H={H} L={L} c={c} g={g} tw={tw} handT={handT} corner={!portrait && rel === 2} />}
+            {rel !== 0 && sp && <OppHand sp={sp} rel={rel} W={W} H={H} L={L} c={c} g={g} tw={tw} handT={handT} corner={!portrait && rel === 2} focus={focus} />}
           </div>
         );
       })}
@@ -268,8 +274,8 @@ function Board({ W, H, model, me, icons, callout }: {
  * 상대 손패(뒷면)와 부로를 탁자 가장자리에 한 줄로 놓는다(작공방 세로 화면 배치).
  * 가로 화면의 대면만은 위쪽 모서리(버림패 왼쪽)에 놓아 버림패 자리를 줄이지 않는다.
  */
-function OppHand({ sp, rel, W, H, L, c, g, tw, handT, corner }: {
-  sp: any; rel: number; W: number; H: number; L: number; c: number; g: number; tw: number; handT: number; corner: boolean;
+function OppHand({ sp, rel, W, H, L, c, g, tw, handT, corner, focus }: {
+  sp: any; rel: number; W: number; H: number; L: number; c: number; g: number; tw: number; handT: number; corner: boolean; focus: string | null;
 }) {
   const melds: string[] = sp._fulou;
   const zimo = sp._zimo && sp._zimo.length <= 2;
@@ -291,25 +297,32 @@ function OppHand({ sp, rel, W, H, L, c, g, tw, handT, corner }: {
     <div class="opp-hand" style={{ left: left + 'px', top: top + 'px' }}>
       {Array.from({ length: closed }, (_, i) => <Tile key={'b' + i} p="_" w={w} back />)}
       {zimo && <Tile key="z" p="_" w={w} back class="drawn-gap" />}
-      {melds.map((m, i) => <span class="opp-meld" key={i}><Meld m={m} w={w} /></span>)}
+      {melds.map((m, i) => <span class="opp-meld" key={i}><Meld m={m} w={w} focus={focus} /></span>)}
     </div>
   );
 }
 
-function Meld({ m, w }: { m: string; w: number }) {
+/** 빨간 5 와 보통 5 는 같은 패로 본다 */
+const sameTile = (p: string, q: string) => p[0] === q[0] && (p[1] === '0' ? '5' : p[1]) === (q[1] === '0' ? '5' : q[1]);
+
+function Meld({ m, w, focus }: { m: string; w: number; focus?: string | null }) {
   return (
     <div class="meld">
-      {parseMianzi(m).map((t, i) => <Tile key={i} p={t.p} w={w} side={t.side} back={t.back} />)}
+      {parseMianzi(m).map((t, i) => (
+        <Tile key={i} p={t.p} w={w} side={t.side} back={t.back} class={focus && !t.back && t.p && sameTile(t.p, focus) ? 'match' : ''} />
+      ))}
     </div>
   );
 }
 
 // ------------------------------------------------------------------ 손패와 버튼
 
-function Controls({ pending, human, hw, meldW, portrait, settings, model, me }: {
+function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hint, onFocus }: {
   pending: Pending | null; human: any; hw: number; meldW: number; portrait: boolean;
   settings: AppSettings; model: any; me: number;
+  hint: GameSession['hint']; onFocus: (p: string | null) => void;
 }) {
+  useEffect(() => () => onFocus(null), []);
   const [selected, setSelected] = useState<string | null>(null);
   const [riichi, setRiichi] = useState(false);
   const [choose, setChoose] = useState<{ kind: 'chi' | 'peng' | 'gang'; options: string[] } | null>(null);
@@ -328,7 +341,10 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me }: 
     if (suppressClick.current) return;
     if (!allowed.includes(reply)) return;
     if (settings.oneTap || selected === key) discardNow(reply);
-    else setSelected(key);
+    else {
+      setSelected(key);
+      onFocus(reply.slice(0, 2));
+    }
   };
 
   // 드래그로 버리기: 패를 잡고 위로 끌어 올렸다 놓으면 버린다
@@ -336,7 +352,9 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me }: 
   const suppressClick = useRef(false);
   const onDown = (e: PointerEvent) => {
     const slot = (e.target as Element).closest('.hand-slot') as HTMLElement | null;
-    if (!slot || !canDiscard) return;
+    if (!slot) return;
+    onFocus(slot.dataset.r!.slice(0, 2));
+    if (!canDiscard) return;
     drag.current = { el: slot, reply: slot.dataset.r!, x: e.clientX, y: e.clientY, id: e.pointerId, moved: false };
   };
   const onMove = (e: PointerEvent) => {
@@ -377,6 +395,22 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me }: 
     }
   };
 
+  // ---- 추천 ----
+  const hr = hint?.reply;
+  const hintTile = canDiscard && hr?.dapai ? hr.dapai.replace('*', '') : null;
+  let hintBtn: string | null = null;
+  if (hint && pending?.kind === 'zimo') {
+    if (hr?.hule) hintBtn = '쯔모';
+    else if (hr?.gang) hintBtn = '깡';
+    else if (hr?.daopai) hintBtn = '구종구패';
+    else if (hr?.dapai?.includes('*') && !riichi) hintBtn = '리치';
+  } else if (hint && pending?.kind === 'call') {
+    if (hr?.hule) hintBtn = '론';
+    else if (hr?.fulou) hintBtn = pending.chi.includes(hr.fulou) ? '치' : pending.peng.includes(hr.fulou) ? '퐁' : '깡';
+    else hintBtn = '패스';
+  }
+  const hintKey = !hintTile ? null : hintTile.endsWith('_') ? 'z' : 'h' + tiles.indexOf(hintTile);
+
   const buttons: { label: string; cls: string; act: () => void }[] = [];
   if (pending?.kind === 'zimo' && !riichi) {
     if (pending.hule) buttons.push({ label: '쯔모', cls: 'win', act: () => human.respond({ hule: '-' }) });
@@ -408,13 +442,16 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me }: 
   }
 
   const myMelds: string[] = sp._fulou;
-  const hint = riichi ? '리치할 때 버릴 패를 고르세요'
+  const hintText = riichi ? '리치할 때 버릴 패를 고르세요'
     : canDiscard && !settings.oneTap && selected ? '한 번 더 누르면 버립니다' : '';
 
   return (
     <div class="controls">
       <div class="action-row" style={{ minHeight: 54 + 'px' }}>
-        {hint && <div class="hint">{hint}</div>}
+        {hintText && <div class="hint">{hintText}</div>}
+        {!hintText && hint && (hintKey || hintBtn) && (
+          <div class="hint rec-label">💡 추천 · {hint.source === 'miai' ? 'MIAI' : 'kobalab'}</div>
+        )}
         {choose ? (
           <div class="choose">
             {choose.options.map((m) => (
@@ -426,7 +463,9 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me }: 
             <button class="act skip" onClick={() => setChoose(null)}>취소</button>
           </div>
         ) : (
-          buttons.map((b) => <button key={b.label} class={'act ' + b.cls} onClick={b.act}>{b.label}</button>)
+          buttons.map((b) => (
+            <button key={b.label} class={'act ' + b.cls + (hintBtn === b.label ? ' recommend' : '')} onClick={b.act}>{b.label}</button>
+          ))
         )}
       </div>
       {portrait && myMelds.length > 0 && (
@@ -442,7 +481,7 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me }: 
             return (
               <span class="hand-slot" key={key} data-r={p}>
                 <Tile p={p} w={hw}
-                  class={(selected === key ? 'selected ' : '') + (canDiscard && !ok ? 'blocked' : '')}
+                  class={(selected === key ? 'selected ' : '') + (canDiscard && !ok ? 'blocked' : '') + (hintKey === key ? ' recommend' : '')}
                   onClick={() => discard(p, key)} />
               </span>
             );
@@ -453,7 +492,7 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me }: 
           {zimo && (
             <span class="hand-slot" data-r={zimo + '_'}>
               <Tile p={zimo} w={hw}
-                class={(selected === 'z' ? 'selected ' : '') + (canDiscard && !allowed.includes(zimo + '_') ? 'blocked' : '') + ' drawn'}
+                class={(selected === 'z' ? 'selected ' : '') + (canDiscard && !allowed.includes(zimo + '_') ? 'blocked' : '') + ' drawn' + (hintKey === 'z' ? ' recommend' : '')}
                 onClick={() => discard(zimo + '_', 'z')} />
             </span>
           )}
@@ -603,7 +642,7 @@ function Menu({ settings, onSettings, onClose, onHome, opps, names, icons }: {
   const anyHidden = opps.some((o) => o?.hidden?.length);
   const toggle = (k: typeof toggleKeys[number]) => onSettings({ ...settings, [k]: !settings[k] });
   const rows: [typeof toggleKeys[number], string][] = [
-    ['tileCorners', '패 모서리 숫자 표시'], ['autoHule', '자동 화료'], ['noCall', '울기 안 함 (치·퐁·깡 묻지 않기)'], ['oneTap', '한 번 탭으로 버리기'], ['sound', '효과음'],
+    ['tileCorners', '패 모서리 숫자 표시'], ['autoHule', '자동 화료'], ['noCall', '울기 안 함 (치·퐁·깡 묻지 않기)'], ['oneTap', '한 번 탭으로 버리기'], ['sound', '효과음'], ['hints', '💡 추천 보기 (연습: 켠 대국은 전적에서 따로)'],
   ];
   return (
     <div class="dialog-back" onClick={onClose}>
@@ -645,4 +684,4 @@ function Menu({ settings, onSettings, onClose, onHome, opps, names, icons }: {
     </div>
   );
 }
-const toggleKeys = ['tileCorners', 'autoHule', 'noCall', 'oneTap', 'sound'] as const;
+const toggleKeys = ['tileCorners', 'autoHule', 'noCall', 'oneTap', 'sound', 'hints'] as const;

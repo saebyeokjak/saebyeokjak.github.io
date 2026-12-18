@@ -59,6 +59,8 @@ export interface SaveData {
   startedAt: number;
   walls: string[][];
   replies: (Record<string, string> | null)[][];
+  /** 이 대국에서 추천을 봤는가 */
+  practice?: boolean;
 }
 
 export interface HistoryEntry {
@@ -69,6 +71,8 @@ export interface HistoryEntry {
   point: string[];
   defen: number[];
   opponents?: Opponent[];
+  /** 추천을 보며 둔 연습 대국 */
+  practice?: boolean;
 }
 
 export interface Storage {
@@ -139,6 +143,7 @@ class SeatProxy {
     if (!cb) {
       this.inner.action(msg);
       if (this.isHuman) {
+        this.session.advise(msg, false);
         if (this.session.live) this.session.onEvent(msg);
         this.session.emit();
       }
@@ -147,6 +152,7 @@ class SeatProxy {
     if (this.idx < this.log.length) {
       const r = this.log[this.idx++];
       this.inner.action(msg);
+      if (this.isHuman) this.session.advise(msg, false);
       cb(r ?? undefined);
       return;
     }
@@ -154,7 +160,10 @@ class SeatProxy {
     const my = this.idx++;
     const start = Date.now();
     const think = this.isHuman ? 0 : this.session.thinkTime(msg, this.seat);
-    if (this.isHuman) this.session.onEvent(msg);
+    if (this.isHuman) {
+      this.session.onEvent(msg);
+      this.session.advise(msg, true);
+    }
     this.inner.action(msg, (reply?: Record<string, string>) => {
       this.log[my] = reply ?? null;
       this.session.scheduleSave();
@@ -183,6 +192,10 @@ export class GameSession {
   ended = false;
   callout: Callout | null = null;
   onFinish: (paipu: any) => void = () => {};
+  /** 추천(연습용): 내 자리를 같이 보는 AI 와 그 AI 의 이번 수 */
+  advisor: MiaiPlayer | null = null;
+  hint: { reply: Record<string, string> | undefined; source: 'miai' | 'kobalab' } | null = null;
+  private hintSeq = 0;
   /** 내 자리에 오는 모든 게임 메시지(소리 내기용). 실제 진행 중일 때만 */
   onEvent: (msg: any) => void = () => {};
   disposed = false;
@@ -199,6 +212,8 @@ export class GameSession {
     seat0?: any;
     speed?: number;
     miai?: MiaiBackend;
+    /** 추천용 MIAI 창구. 없으면 추천 기능을 쓰지 않는다 */
+    advisorBackend?: MiaiBackend;
   }) {
     this.storage = opts.storage;
     const cfg = opts.saved?.config ?? opts.config!;
@@ -213,6 +228,11 @@ export class GameSession {
     };
     this.human = new HumanPlayer(opts.settings);
     this.human.listener = () => this.emit();
+    if (opts.advisorBackend) {
+      this.advisor = new MiaiPlayer(opts.advisorBackend, {
+        bot: 'B', mistake: 0, habit: 'none', power: 2, eastOnly: cfg.length === 'tonpu',
+      });
+    }
     const inners = [opts.seat0 ?? this.human, ...cfg.opponents.map((o) => createOpponent(o, cfg.length, opts.miai))];
     this.inners = inners;
     const proxies = inners.map((p, i) => new SeatProxy(p, this.data.replies[i], this, i === 0 && !opts.seat0).setSeat(i));
@@ -266,6 +286,34 @@ export class GameSession {
   }
 
   set speed(n: number) { this.game.speed = n; }
+
+  /**
+   * 추천 AI 에게 내 자리 메시지를 똑같이 보여 준다. 추천이 켜져 있고 실제 진행 중이면
+   * 그 AI 가 둘 수를 받아 hint 에 둔다. 추천을 한 번이라도 본 대국은 연습 대국으로 기록한다.
+   */
+  advise(msg: any, live: boolean) {
+    const adv = this.advisor;
+    if (!adv) return;
+    const seq = ++this.hintSeq;
+    this.hint = null;
+    if (!live || !(this.human.settings as any).hints) {
+      adv.action(msg);
+      return;
+    }
+    adv.action(msg, (reply?: Record<string, string>) => {
+      if (seq !== this.hintSeq || this.disposed) return;
+      if (!reply || !Object.keys(reply).length) {
+        // 남의 패에 대해 아무것도 안 하는 게 추천이면 '패스' 를 보여 준다
+        if (!msg.dapai && !msg.gang) return;
+      }
+      this.hint = { reply, source: adv.lastSource };
+      if (!this.data.practice) {
+        this.data.practice = true;
+        this.scheduleSave();
+      }
+      this.emit();
+    });
+  }
 
   /**
    * AI 가 자기 차례에 생각하는 시간(ms). 매번 조금씩 달라서 기계적인 박자를 없앤다.
@@ -341,6 +389,7 @@ export class GameSession {
       point: p.point.slice(),
       defen: p.defen.slice(),
       opponents: this.data.config.opponents,
+      practice: !!this.data.practice,
     });
     this.storage.set(HISTORY_KEY, JSON.stringify(hist.slice(-1000)));
   }
@@ -355,6 +404,7 @@ export class GameSession {
     this.saveNow();
     this.game.stop();
     for (const p of this.inners) p.dispose?.();
+    this.advisor?.dispose();
     this.listeners.clear();
   }
 }

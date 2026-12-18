@@ -96,6 +96,8 @@ export class MiaiPlayer {
   /** MIAI 후보 중 둘 수 있는 게 없어 대신 둔 횟수 */
   fallbacks = 0;
   decisions = 0;
+  /** 마지막 결정을 누가 했는지(추천 표시용) */
+  lastSource: 'miai' | 'kobalab' = 'kobalab';
   /** 점검용: MIAI 후보를 하나도 못 쓸 때 */
   onFallback?: (info: unknown) => void;
 
@@ -125,9 +127,10 @@ export class MiaiPlayer {
     this.run(decide).then(
       (r) => {
         if (r === null) this.fallbacks++;
+        this.lastSource = r === null ? 'kobalab' : 'miai';
         if (!this.disposed) cb(r === null ? backupReply : r);
       },
-      () => { this.failures++; if (!this.disposed) cb(backupReply); },
+      () => { this.failures++; this.lastSource = 'kobalab'; if (!this.disposed) cb(backupReply); },
     );
   }
 
