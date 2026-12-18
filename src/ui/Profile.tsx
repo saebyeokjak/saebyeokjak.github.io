@@ -13,7 +13,9 @@ import { MortalReview } from './MortalReview.tsx';
 import { BackupCard } from './BackupCard.tsx';
 import { loadMistakes } from '../mistakes.ts';
 
-export function ProfileScreen({ history, rank, onBack, onStartRank, onReview, onReset, rankedInProgress, onMistakes }: {
+export function ProfileScreen({ history, rank, onBack, onStartRank, onReview, onReset, rankedInProgress, onMistakes, onResetRank }: {
+  /** 랭크전만 초기화하고 i 단계부터 시작 */
+  onResetRank: (i: number) => void;
   onMistakes: () => void;
   history: HistoryEntry[];
   rank: RankState;
@@ -36,8 +38,12 @@ export function ProfileScreen({ history, rank, onBack, onStartRank, onReview, on
   const [mortal, setMortal] = useState<HistoryEntry | null>(null);
 
   const pick = (i: number) => {
-    if (!fresh && !confirm(`랭크를 초기화하고 ${stepName(i)}부터 다시 시작할까요? 지금 단위와 포인트는 사라집니다.`)) return;
-    onStartRank(i);
+    if (fresh) onStartRank(i);
+    else {
+      const extra = rankedInProgress ? '\n진행 중인 랭크전도 지워집니다.' : '';
+      if (!confirm(`랭크전을 초기화하고 ${stepName(i)}부터 다시 시작할까요?\n지금 단위(${stepName(rank.i)} · ${rank.pts}pt)와 랭크전 ${rank.games}판 기록이 사라져요. 전적·업적·실수 노트는 그대로예요.${extra}`)) return;
+      onResetRank(i);
+    }
     setChoosing(false);
   };
 
@@ -65,11 +71,11 @@ export function ProfileScreen({ history, rank, onBack, onStartRank, onReview, on
           </div>
         )}
         {!fresh && !choosing && (
-          <button class="link-btn" onClick={() => setChoosing(true)}>랭크 초기화…</button>
+          <button class="secondary rank-reset-btn" onClick={() => setChoosing(true)}>랭크전 초기화…</button>
         )}
         {choosing && (
           <div class="rc-choose">
-            <p class="note">{fresh ? '어디서 시작할까요? 단위가 높을수록 상대가 강해요.' : '초기화한 뒤 시작할 단위를 고르세요.'}</p>
+            <p class="note">{fresh ? '어디서 시작할까요? 단위가 높을수록 상대가 강해요.' : '랭크전을 초기화하고 시작할 단위를 고르세요. 초심 1은 0점부터, 다른 단위는 그 단위의 절반 포인트부터 시작해요.'}</p>
             <div class="rc-grid">
               {STEPS.map((_, i) => (
                 <button key={i} class={'rc-opt' + (i === rank.i ? ' on' : '')} onClick={() => pick(i)}>

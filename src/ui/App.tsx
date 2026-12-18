@@ -12,7 +12,7 @@ import { OpponentSetup } from './OpponentSetup.tsx';
 import { ProfileScreen } from './Profile.tsx';
 import { ReviewScreen } from './Review.tsx';
 import { MistakesScreen } from './Mistakes.tsx';
-import { resetProfile } from '../profile-reset.ts';
+import { resetProfile, resetRankOnly } from '../profile-reset.ts';
 import { savePaipu } from '../engine/paipu-store.ts';
 import { recordGame } from '../achievements.ts';
 import { RankBadge, RankBar } from './RankBadge.tsx';
@@ -170,9 +170,15 @@ export function App() {
           onStartRank={(i) => setRank(newRank(i))}
           rankedInProgress={!!save?.config.ranked}
           onReset={async () => {
-            await resetProfile(save);
+            const r = resetProfile(save);
             setRank(newRank());
             setHistory([]);
+            setSave(loadSave(browserStorage));
+            await r.records;
+          }}
+          onResetRank={(i) => {
+            resetRankOnly(save);
+            setRank(newRank(i));
             setSave(loadSave(browserStorage));
           }}
           onReview={(h) => { setReviewEntry(h); setView('review'); }}

@@ -745,3 +745,4 @@ body.show-corners .tile:not(.side) .glyph { transform: translate(6%, 7%) scale(0
 .q-verdict.miss { color: #ff8da1; }
 .quiz .rv-row small { color: var(--ink-dim); font-weight: 600; }
 .manual-copy textarea { width: 100%; height: 90px; font-size: 11px; border-radius: 8px; background: rgba(0, 0, 0, 0.35); color: var(--ink); border: 1px solid rgba(255, 255, 255, 0.2); padding: 6px; }
+.rank-reset-btn { margin-top: 12px; width: 100%; }

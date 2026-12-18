@@ -11,11 +11,23 @@ import { clearStores } from './engine/paipu-store.ts';
 
 const PROFILE_KEYS = [HISTORY_KEY, RANK_KEY, ACHV_KEY, WINS_KEY, STYLE_KEY, MISTAKE_KEY, 'saebyeokjak.reviewed'];
 
-export async function resetProfile(save: SaveData | null): Promise<{ droppedRankedGame: boolean }> {
+export function resetProfile(save: SaveData | null): { droppedRankedGame: boolean; records: Promise<void> } {
+  // 여기까지는 바로 끝난다: 화면이 곧장 새 프로필을 보여 줄 수 있게
   for (const k of PROFILE_KEYS) localStorage.removeItem(k);
   const droppedRankedGame = !!save?.config.ranked;
   if (droppedRankedGame) localStorage.removeItem(SAVE_KEY);
-  // 복기용 대국 기록과 분석 결과 (데이터베이스는 남기고 안만 비운다: 열린 연결에 막히지 않도록)
-  await clearStores().catch(() => {});
+  // 복기용 대국 기록과 분석 결과는 뒤에서 비운다(최대 5초 기다림)
+  const records = Promise.race([
+    clearStores().catch(() => {}),
+    new Promise<void>((r) => setTimeout(r, 5000)),
+  ]);
+  return { droppedRankedGame, records };
+}
+
+/** 랭크전만 초기화: 단위·포인트·랭크전 판수와 진행 중인 랭크전. 전적·업적·실수 노트는 그대로 */
+export function resetRankOnly(save: SaveData | null): { droppedRankedGame: boolean } {
+  localStorage.removeItem(RANK_KEY);
+  const droppedRankedGame = !!save?.config.ranked;
+  if (droppedRankedGame) localStorage.removeItem(SAVE_KEY);
   return { droppedRankedGame };
 }

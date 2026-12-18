@@ -60,12 +60,17 @@ export interface RankState {
 }
 
 export const RANK_KEY = 'saebyeokjak.rank';
-export const newRank = (i = 0): RankState => ({ i, pts: startPts(i), games: 0, peak: i });
+/** 새로 시작: 초심 1 은 0점부터, 다른 단위를 골라 시작하면 그 단위의 시작 포인트(절반)부터 */
+export const newRank = (i = 0): RankState => ({ i, pts: i === 0 ? 0 : startPts(i), games: 0, peak: i });
 
 export function loadRank(get: (k: string) => string | null): RankState {
   try {
     const r = JSON.parse(get(RANK_KEY) || 'null');
-    if (r && typeof r.i === 'number' && STEPS[r.i]) return { ...newRank(r.i), ...r };
+    if (r && typeof r.i === 'number' && STEPS[r.i]) {
+      // 예전 기본값(초심 1 · 20점 · 0판)은 새 기본값(0점)으로
+      if (r.i === 0 && r.games === 0 && r.pts === startPts(0)) r.pts = 0;
+      return { ...newRank(r.i), ...r };
+    }
   } catch {
     /* 깨진 값이면 처음부터 */
   }
