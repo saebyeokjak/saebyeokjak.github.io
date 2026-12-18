@@ -29,7 +29,7 @@ function topLevel(h: HistoryEntry): Level | null {
 }
 
 /** 성적 부분(프로필 화면 안에 들어간다) */
-export function StatsBody({ history, onReview }: { history: HistoryEntry[]; onReview?: (h: HistoryEntry) => void }) {
+export function StatsBody({ history, onReview, onMortal }: { history: HistoryEntry[]; onReview?: (h: HistoryEntry) => void; onMortal?: (h: HistoryEntry) => void }) {
   const games = history.filter((h) => !h.practice);
   const practiceN = history.length - games.length;
   const n = games.length;
@@ -177,7 +177,10 @@ export function StatsBody({ history, onReview }: { history: HistoryEntry[]; onRe
             <span>{h.defen[0].toLocaleString('ko-KR')}{h.ranked ? ` (${h.ranked.delta >= 0 ? '+' : ''}${h.ranked.delta}pt)` : ''}</span>
             <span class="opps-mini">
               {h.hasPaipu && onReview
-                ? <button class="rv-btn" onClick={() => onReview(h)}>복기</button>
+                ? <>
+                    <button class="rv-btn" onClick={() => onReview(h)}>복기</button>
+                    {onMortal && <button class="rv-btn mortal" onClick={() => onMortal(h)}>Mortal</button>}
+                  </>
                 : (h.opponents ?? []).map((o) => opponentTags(o, true)[0]).join('·')}
             </span>
           </div>

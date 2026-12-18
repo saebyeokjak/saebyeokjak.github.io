@@ -3,17 +3,17 @@
  */
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { HistoryEntry } from '../engine/session.ts';
-import { loadPaipu, loadReview, saveReview } from '../engine/paipu-store.ts';
 import { miaiHost, modelCached, MODEL_MB } from '../ai/miai-host.ts';
-import { analyzeGame, agreement, boardAt, describe, myWind, BOTS, type Bot, type ReviewData } from '../review.ts';
+import { agreement, boardAt, describe, myWind, BOTS, type Bot, type ReviewData } from '../review.ts';
+import { cachedReview, runReview } from '../review-runner.ts';
 import { sameDecision } from '../engine/stats.ts';
-import { loadStyleStats, STYLE_KEY, STYLE_NAME } from '../diagnosis.ts';
+import { STYLE_NAME } from '../diagnosis.ts';
 import { windName } from '../engine/rules.ts';
 import { BoardWrap } from './Game.tsx';
 import { Tile, handTiles } from './tiles.tsx';
+import { MortalReview } from './MortalReview.tsx';
 
 type Phase = 'loading' | 'need' | 'analyzing' | 'ready' | 'error';
-const REVIEWED_KEY = 'saebyeokjak.reviewed';
 
 export function ReviewScreen({ entry, onBack }: { entry: HistoryEntry; onBack: () => void }) {
   const [phase, setPhase] = useState<Phase>('loading');
@@ -23,23 +23,12 @@ export function ReviewScreen({ entry, onBack }: { entry: HistoryEntry; onBack: (
   const [data, setData] = useState<ReviewData | null>(null);
   const [onlyDiff, setOnlyDiff] = useState(true);
   const [pos, setPos] = useState(0);
+  const [mortal, setMortal] = useState(false);
 
   const analyze = async (p: any) => {
     setPhase('analyzing');
     try {
-      await miaiHost.load();
-      const d = await analyzeGame(p, entry.length, miaiHost, setProgress);
-      await saveReview(entry.at, d).catch(() => {});
-      // 기풍진단용: 이 대국을 처음 분석했을 때만 더한다
-      const done: number[] = JSON.parse(localStorage.getItem(REVIEWED_KEY) || '[]');
-      if (!done.includes(entry.at) && !entry.practice) {
-        const st = loadStyleStats();
-        const ag = agreement(d);
-        for (const b of BOTS) { st[b].n += ag[b].n; st[b].agree += ag[b].agree; }
-        localStorage.setItem(STYLE_KEY, JSON.stringify(st));
-        localStorage.setItem(REVIEWED_KEY, JSON.stringify([...done, entry.at].slice(-500)));
-      }
-      setData(d);
+      setData(await runReview(entry, p, setProgress));
       setPhase('ready');
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -49,19 +38,18 @@ export function ReviewScreen({ entry, onBack }: { entry: HistoryEntry; onBack: (
 
   useEffect(() => {
     (async () => {
-      const p = await loadPaipu(entry.at);
-      if (!p) {
+      const got = await cachedReview(entry);
+      if (!got) {
         setError('이 대국의 기록이 이 기기에 없어요. (최근 60판까지만 보관해요)');
         setPhase('error');
         return;
       }
-      setPaipu(p);
-      const cached = await loadReview(entry.at);
-      if (cached?.v === 1) {
-        setData(cached);
+      setPaipu(got.paipu);
+      if (got.data) {
+        setData(got.data);
         setPhase('ready');
       } else if (miaiHost.state.status === 'ready' || (await modelCached())) {
-        analyze(p);
+        analyze(got.paipu);
       } else {
         setPhase('need');
       }
@@ -80,9 +68,11 @@ export function ReviewScreen({ entry, onBack }: { entry: HistoryEntry; onBack: (
       <header class="rv-head">
         <button class="back" onClick={onBack}>◀ 프로필</button>
         <h1>복기</h1>
+        <button class="rv-btn mortal" onClick={() => setMortal(true)}>Mortal로 복기</button>
         <span class="rv-date">{new Date(entry.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} · {entry.rank[0]}위</span>
       </header>
 
+      {mortal && <MortalReview entry={entry} onClose={() => setMortal(false)} />}
       {phase === 'loading' && <p class="note rv-msg">기록을 불러오는 중…</p>}
       {phase === 'error' && <p class="note rv-msg">{error}</p>}
       {phase === 'need' && (

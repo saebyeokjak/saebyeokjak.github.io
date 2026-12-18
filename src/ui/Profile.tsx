@@ -9,8 +9,12 @@ import { StatsBody } from './Stats.tsx';
 import { diagnose, loadStyleStats, STYLE_NAME } from '../diagnosis.ts';
 import { ACHIEVEMENTS, loadAchv, loadWins } from '../achievements.ts';
 import { ShoupaiView } from './Game.tsx';
+import { MortalReview } from './MortalReview.tsx';
+import { BackupCard } from './BackupCard.tsx';
+import { loadMistakes } from '../mistakes.ts';
 
-export function ProfileScreen({ history, rank, onBack, onStartRank, onReview, onReset, rankedInProgress }: {
+export function ProfileScreen({ history, rank, onBack, onStartRank, onReview, onReset, rankedInProgress, onMistakes }: {
+  onMistakes: () => void;
   history: HistoryEntry[];
   rank: RankState;
   onBack: () => void;
@@ -29,6 +33,7 @@ export function ProfileScreen({ history, rank, onBack, onStartRank, onReview, on
   const wins = loadWins().slice(-12).reverse();
   const [allWins, setAllWins] = useState(false);
   const [resetStep, setResetStep] = useState<0 | 1 | 2>(0);
+  const [mortal, setMortal] = useState<HistoryEntry | null>(null);
 
   const pick = (i: number) => {
     if (!fresh && !confirm(`랭크를 초기화하고 ${stepName(i)}부터 다시 시작할까요? 지금 단위와 포인트는 사라집니다.`)) return;
@@ -75,6 +80,13 @@ export function ProfileScreen({ history, rank, onBack, onStartRank, onReview, on
             <button class="link-btn" onClick={() => setChoosing(false)}>취소</button>
           </div>
         )}
+      </section>
+
+      <section class="card mk-card">
+        <h2 class="st-title">실수 노트 <button class="more" onClick={onMistakes}>풀기 ▶</button></h2>
+        <p class="note">{loadMistakes().length
+          ? `내가 둔 장면 중 MIAI와 크게 달랐던 ${loadMistakes().length}문제가 있어요. "무엇을 버릴까"로 다시 풀어 보세요.`
+          : '복기를 하면 MIAI와 크게 다르게 버린 장면이 여기 쌓여요.'}</p>
       </section>
 
       <section class="card">
@@ -139,13 +151,16 @@ export function ProfileScreen({ history, rank, onBack, onStartRank, onReview, on
         {wins.length > 4 && <button class="link-btn" onClick={() => setAllWins(!allWins)}>{allWins ? '접기' : `더 보기 (${wins.length})`}</button>}
       </section>
 
-      <StatsBody history={history} onReview={onReview} />
+      <StatsBody history={history} onReview={onReview} onMortal={setMortal} />
+      {mortal && <MortalReview entry={mortal} onClose={() => setMortal(null)} />}
+
+      <BackupCard />
 
       <section class="card reset-card">
         <h2>프로필 초기화</h2>
         {resetStep === 0 && (
           <>
-            <p class="note">단위·전적·업적·내가 해낸 화료·기풍진단·복기 기록을 모두 지우고 처음부터 시작해요. 설정은 그대로 남아요.</p>
+            <p class="note">단위·전적·업적·내가 해낸 화료·기풍진단·실수 노트·복기 기록을 모두 지우고 처음부터 시작해요. 설정은 그대로 남아요.</p>
             <button class="danger-btn" onClick={() => setResetStep(1)}>프로필 초기화…</button>
           </>
         )}
@@ -155,7 +170,7 @@ export function ProfileScreen({ history, rank, onBack, onStartRank, onReview, on
             <ul class="note">
               <li>랭크전 {rank.games}판과 지금 단위({stepName(rank.i)})</li>
               <li>전적 {history.length}판, 업적 {Object.keys(achv).length}개, 내가 해낸 화료 {loadWins().length}개</li>
-              <li>복기용 대국 기록과 분석 결과</li>
+              <li>실수 노트 {loadMistakes().length}문제, 복기용 대국 기록과 분석 결과</li>
               {rankedInProgress && <li>진행 중인 랭크전(예전 단위로 시작한 판)</li>}
             </ul>
             <div class="final-btns">

@@ -11,6 +11,7 @@ import type { MiaiBackend } from '../ai/miai-player.ts';
 import { OpponentSetup } from './OpponentSetup.tsx';
 import { ProfileScreen } from './Profile.tsx';
 import { ReviewScreen } from './Review.tsx';
+import { MistakesScreen } from './Mistakes.tsx';
 import { resetProfile } from '../profile-reset.ts';
 import { savePaipu } from '../engine/paipu-store.ts';
 import { recordGame } from '../achievements.ts';
@@ -27,7 +28,7 @@ export function App() {
   const [save, setSave] = useState<SaveData | null>(() => loadSave(browserStorage));
   const [history, setHistory] = useState<HistoryEntry[]>(() => loadHistory(browserStorage));
   const finalChoice = useRef<'next' | 'home'>('next');
-  const [view, setView] = useState<'home' | 'profile' | 'review'>('home');
+  const [view, setView] = useState<'home' | 'profile' | 'review' | 'mistakes'>('home');
   const [reviewEntry, setReviewEntry] = useState<HistoryEntry | null>(null);
   const [rank, setRankState] = useState<RankState>(() => loadRank((k) => localStorage.getItem(k)));
   const rankRef = useRef(rank);
@@ -160,6 +161,8 @@ export function App() {
           onHome={goHome}
           onFinalChoice={(c) => { finalChoice.current = c; }}
         />
+      ) : view === 'mistakes' ? (
+        <MistakesScreen history={history} onBack={() => setView('profile')} />
       ) : view === 'review' && reviewEntry ? (
         <ReviewScreen entry={reviewEntry} onBack={() => setView('profile')} />
       ) : view === 'profile' ? (
@@ -172,7 +175,8 @@ export function App() {
             setHistory([]);
             setSave(loadSave(browserStorage));
           }}
-          onReview={(h) => { setReviewEntry(h); setView('review'); }} />
+          onReview={(h) => { setReviewEntry(h); setView('review'); }}
+          onMistakes={() => setView('mistakes')} />
       ) : (
         <Home
           rank={rank}
