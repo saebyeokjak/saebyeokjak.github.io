@@ -10,11 +10,15 @@ import { diagnose, loadStyleStats, STYLE_NAME } from '../diagnosis.ts';
 import { ACHIEVEMENTS, loadAchv, loadWins } from '../achievements.ts';
 import { ShoupaiView } from './Game.tsx';
 
-export function ProfileScreen({ history, rank, onBack, onStartRank, onReview }: {
+export function ProfileScreen({ history, rank, onBack, onStartRank, onReview, onReset, rankedInProgress }: {
   history: HistoryEntry[];
   rank: RankState;
   onBack: () => void;
   onReview: (h: HistoryEntry) => void;
+  /** 프로필 초기화 */
+  onReset: () => Promise<void>;
+  /** 진행 중인 랭크전이 있으면 초기화 때 같이 사라진다고 알려 준다 */
+  rankedInProgress: boolean;
   /** 시작 단위를 정한다(랭크 초기화 포함) */
   onStartRank: (i: number) => void;
 }) {
@@ -24,6 +28,7 @@ export function ProfileScreen({ history, rank, onBack, onStartRank, onReview }: 
   const achv = loadAchv();
   const wins = loadWins().slice(-12).reverse();
   const [allWins, setAllWins] = useState(false);
+  const [resetStep, setResetStep] = useState<0 | 1 | 2>(0);
 
   const pick = (i: number) => {
     if (!fresh && !confirm(`랭크를 초기화하고 ${stepName(i)}부터 다시 시작할까요? 지금 단위와 포인트는 사라집니다.`)) return;
@@ -135,6 +140,32 @@ export function ProfileScreen({ history, rank, onBack, onStartRank, onReview }: 
       </section>
 
       <StatsBody history={history} onReview={onReview} />
+
+      <section class="card reset-card">
+        <h2>프로필 초기화</h2>
+        {resetStep === 0 && (
+          <>
+            <p class="note">단위·전적·업적·내가 해낸 화료·기풍진단·복기 기록을 모두 지우고 처음부터 시작해요. 설정은 그대로 남아요.</p>
+            <button class="danger-btn" onClick={() => setResetStep(1)}>프로필 초기화…</button>
+          </>
+        )}
+        {resetStep === 1 && (
+          <div class="reset-confirm">
+            <p><b>정말 초기화할까요? 되돌릴 수 없어요.</b></p>
+            <ul class="note">
+              <li>랭크전 {rank.games}판과 지금 단위({stepName(rank.i)})</li>
+              <li>전적 {history.length}판, 업적 {Object.keys(achv).length}개, 내가 해낸 화료 {loadWins().length}개</li>
+              <li>복기용 대국 기록과 분석 결과</li>
+              {rankedInProgress && <li>진행 중인 랭크전(예전 단위로 시작한 판)</li>}
+            </ul>
+            <div class="final-btns">
+              <button class="secondary" onClick={() => setResetStep(0)}>취소</button>
+              <button class="danger-btn" onClick={async () => { setResetStep(2); await onReset(); setResetStep(0); setChoosing(true); }}>모두 지우기</button>
+            </div>
+          </div>
+        )}
+        {resetStep === 2 && <p class="note">지우는 중…</p>}
+      </section>
     </div>
   );
 }

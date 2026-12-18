@@ -11,6 +11,7 @@ import type { MiaiBackend } from '../ai/miai-player.ts';
 import { OpponentSetup } from './OpponentSetup.tsx';
 import { ProfileScreen } from './Profile.tsx';
 import { ReviewScreen } from './Review.tsx';
+import { resetProfile } from '../profile-reset.ts';
 import { savePaipu } from '../engine/paipu-store.ts';
 import { recordGame } from '../achievements.ts';
 import { RankBadge, RankBar } from './RankBadge.tsx';
@@ -164,6 +165,13 @@ export function App() {
       ) : view === 'profile' ? (
         <ProfileScreen history={history} rank={rank} onBack={() => setView('home')}
           onStartRank={(i) => setRank(newRank(i))}
+          rankedInProgress={!!save?.config.ranked}
+          onReset={async () => {
+            await resetProfile(save);
+            setRank(newRank());
+            setHistory([]);
+            setSave(loadSave(browserStorage));
+          }}
           onReview={(h) => { setReviewEntry(h); setView('review'); }} />
       ) : (
         <Home
