@@ -746,3 +746,15 @@ body.show-corners .tile:not(.side) .glyph { transform: translate(6%, 7%) scale(0
 .quiz .rv-row small { color: var(--ink-dim); font-weight: 600; }
 .manual-copy textarea { width: 100%; height: 90px; font-size: 11px; border-radius: 8px; background: rgba(0, 0, 0, 0.35); color: var(--ink); border: 1px solid rgba(255, 255, 255, 0.2); padding: 6px; }
 .rank-reset-btn { margin-top: 12px; width: 100%; }
+
+/* 치·퐁·깡으로 받을 수 있는 버림패와, 그때 손에서 나가는 패 */
+.river .tile.claim { outline: 2px solid #5fd4ff; outline-offset: 1px; animation: tile-drop 0.28s cubic-bezier(0.2, 0.8, 0.3, 1) both, claim-pulse 1.1s ease-in-out infinite; }
+@keyframes claim-pulse { 0%, 100% { outline-color: rgba(95, 212, 255, 0.55); box-shadow: 0 0 0.3em rgba(95, 212, 255, 0.4); } 50% { outline-color: #8fe4ff; box-shadow: 0 0 0.9em rgba(95, 212, 255, 1); } }
+.hand .tile.callable { outline: 3px solid #5fd4ff; outline-offset: 1px; }
+
+/* 대기 패널의 역 상태 */
+.furiten.noyaku { background: #6b5cff; color: #fff; animation: none; }
+
+/* 대국 중에 겹쳐 보는 프로필 */
+.home.ingame-profile { z-index: 40; }
+.menu-profile { width: 100%; margin: 10px 0 6px; }

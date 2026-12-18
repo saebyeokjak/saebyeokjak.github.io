@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
 import Majiang from '@kobalab/majiang-core';
-import type { GameSession } from '../engine/session.ts';
+import { browserStorage, loadHistory, type GameSession } from '../engine/session.ts';
+import { ProfileScreen } from './Profile.tsx';
 import type { Pending } from '../engine/human.ts';
 import { windName, yakuName, pingjuName, handLimitName } from '../engine/rules.ts';
 import { Tile, parseMianzi, handTiles, doraState, doraFromIndicator } from './tiles.tsx';
@@ -9,7 +10,7 @@ import { opponentTags } from '../opponents.ts';
 import { currentWaits, waitsAfterDiscard, shantenText, type Wait, type WaitInfo } from './waits.ts';
 import { playSound, unlockAudio } from './sound.ts';
 import { RankBadge } from './RankBadge.tsx';
-import { STEPS, stepName } from '../rank.ts';
+import { STEPS, stepName, loadRank } from '../rank.ts';
 import type { Opponent } from '../engine/session.ts';
 
 interface Layout {
@@ -96,6 +97,8 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
   }, [session]);
   const layout = useLayout();
   const [menu, setMenu] = useState(false);
+  /** 대국 중에 열어 보는 내 전적·프로필(읽기 전용) */
+  const [profile, setProfile] = useState(false);
   /** 손에서 고른 패: 같은 패가 버림패·부로에서 색으로 보인다 */
   const [focus, setFocus] = useState<string | null>(null);
   // 화료: 결과 창 전에 누가 이기고 누가 쏘였는지 먼저 보여 준다
@@ -145,7 +148,8 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
           ))}
         </div>
       )}
-      <BoardWrap model={model} me={me} icons={icons} callout={session.callout} focus={focus} markTsumogiri={settings.showTsumogiri} />
+      <BoardWrap model={model} me={me} icons={icons} callout={session.callout} focus={focus} markTsumogiri={settings.showTsumogiri}
+        claim={pending?.kind === 'call' && (pending.chi.length + pending.peng.length + pending.gang.length) > 0} />
 
       <button class="menu-btn" onClick={() => setMenu(true)} aria-label="메뉴">☰</button>
 
@@ -193,7 +197,12 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
 
       {menu && (
         <Menu settings={settings} onSettings={onSettings} onClose={() => setMenu(false)} opps={opps} names={names} icons={icons} ranked={!!session.config.ranked}
-          onHome={() => { setMenu(false); onHome(); }} />
+          onHome={() => { setMenu(false); onHome(); }}
+          onProfile={() => { setMenu(false); setProfile(true); }} />
+      )}
+      {profile && (
+        <ProfileScreen inGame history={loadHistory(browserStorage)} rank={loadRank((k) => localStorage.getItem(k))}
+          onBack={() => setProfile(false)} />
       )}
     </div>
   );
@@ -202,7 +211,7 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
 // ------------------------------------------------------------------ 탁자
 
 /** 남은 공간을 재서 그 크기에 맞게 탁자를 그린다 */
-export function BoardWrap(props: { model: any; me: number; icons: string[]; callout: GameSession['callout']; focus: string | null; markTsumogiri: boolean }) {
+export function BoardWrap(props: { model: any; me: number; icons: string[]; callout: GameSession['callout']; focus: string | null; markTsumogiri: boolean; claim?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<{ W: number; H: number } | null>(null);
   useLayoutEffect(() => {
@@ -220,8 +229,10 @@ export function BoardWrap(props: { model: any; me: number; icons: string[]; call
   );
 }
 
-function Board({ W, H, model, me, icons, callout, focus, markTsumogiri }: {
+function Board({ W, H, model, me, icons, callout, focus, markTsumogiri, claim }: {
   W: number; H: number; model: any; me: number; icons: string[]; callout: GameSession['callout']; focus: string | null; markTsumogiri: boolean;
+  /** 치·퐁·깡으로 받을 수 있는 버림패(방금 버린 패)에 테두리 */
+  claim?: boolean;
 }) {
   // 가운데 상자 c, 버림패 한 장 폭 tw. 짧은 쪽 방향으로 상자 + 버림패 3줄이 들어가야 한다.
   const short = Math.min(W, H);
@@ -276,7 +287,7 @@ function Board({ W, H, model, me, icons, callout, focus, markTsumogiri }: {
                 <div class="river-row" key={ri}>
                   {row.map((p, i) => (
                     <Tile key={i} p={p} w={tw} side={p.includes('*')}
-                      class={(markTsumogiri && p.includes('_') ? 'tsumogiri' : '') + (ri * 6 + i === shown.length - 1 ? ' fresh' : '') + (focus && sameTile(p, focus) ? ' match' : '')} />
+                      class={(markTsumogiri && p.includes('_') ? 'tsumogiri' : '') + (ri * 6 + i === shown.length - 1 ? ' fresh' + (claim && l === model.lunban ? ' claim' : '') : '') + (focus && sameTile(p, focus) ? ' match' : '')} />
                   ))}
                 </div>
               ))}
@@ -489,6 +500,7 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hi
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.closest?.('input, textarea, .dialog')) return;
+      if (document.querySelector('.ingame-profile, .dialog.menu')) return;
       const pool = canDiscard ? slots.filter((s) => allowed.includes(s.reply)) : slots;
       if (!pool.length) return;
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
@@ -540,6 +552,18 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hi
   } else if (canDiscard && lookReply && allowed.includes(lookReply)) {
     info = waitsAfterDiscard(model, me, lookReply, { ...wOpts, lizhi: riichi });
     waitsTitle = riichi ? '리치하면 대기' : '버리면 텐파이';
+  } else if (settings.showWaits && (!canDiscard || (sp._zimo && sp._zimo.length <= 2))) {
+    // 상대 차례·울기 묻는 중, 또는 내 차례에 아직 패를 고르지 않았을 때: 지금(쯔모 전) 대기
+    info = currentWaits(model, me, { ...wOpts, score: true });
+    waitsTitle = sp._fulou.length ? '대기 중' : '다마 대기 중';
+  }
+  if (info && !info.waits.length) info = null;
+  // 역 상태: 모든 대기패가 론 불가면 쯔모만, 쯔모도 안 되면 역 없음
+  let yakuTag = '';
+  if (info && !sp.lizhi && !riichi && info.waits.some((w) => 'ron' in w)) {
+    if (info.waits.every((w) => w.ron == null && w.tsumo == null)) yakuTag = '역 없음';
+    else if (info.waits.every((w) => w.ron == null)) yakuTag = '쯔모만';
+    else if (info.waits.some((w) => w.ron == null)) yakuTag = '일부 역 없음';
   }
   const waits: Wait[] | null = info?.waits ?? null;
 
@@ -573,6 +597,15 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hi
     buttons.push({ label: '패스', cls: 'skip', act: () => human.respond() });
   }
 
+  // 치·퐁·깡하면 손에서 나가는 패
+  const callParts = new Set<string>();
+  if (pending?.kind === 'call') {
+    for (const m of [...pending.chi, ...pending.peng, ...pending.gang]) {
+      for (const [, d, dir] of m.matchAll(/(\d)([+=-]?)/g)) if (!dir) callParts.add(m[0] + (d === '0' ? '5' : d));
+    }
+  }
+  const callable = (p: string) => callParts.has(p[0] + (p[1] === '0' ? '5' : p[1]));
+
   const myMelds: string[] = sp._fulou;
   const hintText = riichi ? '리치할 때 버릴 패를 고르세요'
     : canDiscard && !settings.oneTap && selected ? '한 번 더 누르면 버립니다' : '';
@@ -586,7 +619,7 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hi
           {settings.showShanten && <div class="shanten-chip">{shantenText(model, me)}</div>}
           {waits && (
             <div class="waits-panel">
-              <div class="wp-title">{waitsTitle}{info?.furiten && <span class="furiten">후리텐</span>}</div>
+              <div class="wp-title">{waitsTitle}{info?.furiten && <span class="furiten">후리텐</span>}{yakuTag && <span class="furiten noyaku">{yakuTag}</span>}</div>
               <div class="wp-tiles">
                 {waits.map((w) => (
                   <span class={'wp-wait' + (w.left === 0 ? ' none' : '')} key={w.tile}>
@@ -646,7 +679,7 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hi
               <span class="hand-slot" key={key} data-k={key} data-r={p}>
                 {danger && canDiscard && <DangerTag d={danger.get(p)} />}
                 <Tile p={p} w={hw}
-                  class={(selected === key ? 'selected ' : '') + (canDiscard && !ok ? 'blocked' : '') + (hintKey === key ? ' recommend' : '')}
+                  class={(selected === key ? 'selected ' : '') + (canDiscard && !ok ? 'blocked' : '') + (hintKey === key ? ' recommend' : '') + (callable(p) ? ' callable' : '')}
                   onClick={() => discard(p, key)} />
               </span>
             );
@@ -844,14 +877,14 @@ function FinalDialog({ paipu, names, icons, opps, rankChange, achv, onNext, onHo
   );
 }
 
-function Menu({ settings, onSettings, onClose, onHome, opps, names, icons, ranked }: {
-  settings: AppSettings; onSettings: (s: AppSettings) => void; onClose: () => void; onHome: () => void;
+function Menu({ settings, onSettings, onClose, onHome, onProfile, opps, names, icons, ranked }: {
+  settings: AppSettings; onSettings: (s: AppSettings) => void; onClose: () => void; onHome: () => void; onProfile: () => void;
   opps: (Opponent | null)[]; names: string[]; icons: string[]; ranked: boolean;
 }) {
   const anyHidden = opps.some((o) => o?.hidden?.length);
   const toggle = (k: typeof toggleKeys[number]) => onSettings({ ...settings, [k]: !settings[k] });
   const rows: [typeof toggleKeys[number], string][] = [
-    ['tileCorners', '패 모서리 숫자 표시'], ['autoHule', '자동 화료'], ['noCall', '울기 안 함 (치·퐁·깡 묻지 않기)'], ['oneTap', '한 번 탭으로 버리기'], ['sound', '효과음'], ['hints', '💡 추천 보기 (연습: 켠 대국은 전적에서 따로)'], ['showShanten', '샹텐 수 보기'], ['showScore', '대기패 점수 미리보기'], ['showDanger', '⚠ 위험패 표시 (연습 · MIAI 모델 필요)'], ['showTsumogiri', '쯔모기리 패 어둡게 표시'],
+    ['tileCorners', '패 모서리 숫자 표시'], ['autoHule', '자동 화료'], ['noCall', '울기 안 함 (치·퐁·깡 묻지 않기)'], ['oneTap', '한 번 탭으로 버리기'], ['sound', '효과음'], ['hints', '💡 추천 보기 (연습: 켠 대국은 전적에서 따로)'], ['showShanten', '샹텐 수 보기'], ['showScore', '대기패 점수 미리보기'], ['showDanger', '⚠ 위험패 표시 (연습 · MIAI 모델 필요)'], ['showTsumogiri', '쯔모기리 패 어둡게 표시'], ['showWaits', '텐파이면 내 대기 상태 늘 보기'],
   ];
   return (
     <div class="dialog-back" onClick={onClose}>
@@ -885,6 +918,7 @@ function Menu({ settings, onSettings, onClose, onHome, opps, names, icons, ranke
           <input type="checkbox" checked={settings.speed === 'fast'}
             onChange={() => onSettings({ ...settings, speed: settings.speed === 'fast' ? 'normal' : 'fast' })} />
         </label>
+        <button class="secondary menu-profile" onClick={onProfile}>📊 내 전적 · 프로필 보기</button>
         <p class="note">대국은 자동 저장됩니다. 홈으로 나가도 이어할 수 있어요.</p>
         <div class="final-btns">
           <button class="secondary" onClick={onHome}>홈으로</button>
@@ -894,4 +928,4 @@ function Menu({ settings, onSettings, onClose, onHome, opps, names, icons, ranke
     </div>
   );
 }
-const toggleKeys = ['tileCorners', 'autoHule', 'noCall', 'oneTap', 'sound', 'hints', 'showShanten', 'showTsumogiri', 'showScore', 'showDanger'] as const;
+const toggleKeys = ['tileCorners', 'autoHule', 'noCall', 'oneTap', 'sound', 'hints', 'showShanten', 'showTsumogiri', 'showScore', 'showDanger', 'showWaits'] as const;

@@ -25,6 +25,8 @@ export interface AppSettings extends PlaySettings {
   showScore: boolean;
   /** 손패에 위험도 보기(연습) */
   showDanger: boolean;
+  /** 텐파이면 지금 대기 상태(대기패·후리텐·역 없음)를 늘 띄운다 */
+  showWaits: boolean;
 }
 
 const KEY = 'saebyeokjak.settings';
@@ -44,6 +46,7 @@ const DEFAULTS: AppSettings = {
   showTsumogiri: true,
   showScore: false,
   showDanger: false,
+  showWaits: true,
 };
 
 export function loadSettings(): AppSettings {
