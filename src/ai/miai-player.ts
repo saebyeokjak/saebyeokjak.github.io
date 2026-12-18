@@ -8,7 +8,7 @@ import type { Candidate, MjaiEvent, StepResult } from './miai-core.ts';
 
 export interface MiaiBackend {
   open(seat: number, bot: string, eastOnly: boolean): Promise<number>;
-  feed(sid: number, events: MjaiEvent[]): Promise<StepResult>;
+  feed(sid: number, events: MjaiEvent[], withOutcome?: boolean): Promise<StepResult>;
   close(sid: number): void;
 }
 
@@ -73,6 +73,24 @@ function parseMeld(m: string) {
   return { tiles, claimed, dir };
 }
 
+/** MIAI 패 순서(37장): 1m~9m, 1p~9p, 1s~9s, 동남서북백발중, 5mr 5pr 5sr */
+const ORDER37 = [
+  ...['m', 'p', 's'].flatMap((s) => [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => s + n)),
+  ...[1, 2, 3, 4, 5, 6, 7].map((n) => 'z' + n),
+  'm0', 'p0', 's0',
+];
+
+/** 패마다 "누군가에게 방총할 확률" = 1 − 모든 상대에게 안전할 확률 */
+function dangerMap(td: { physical_tiles: number; opponents: number; classes: number; probs: number[] }) {
+  const m = new Map<string, number>();
+  for (let t = 0; t < td.physical_tiles && t < ORDER37.length; t++) {
+    let safe = 1;
+    for (let o = 0; o < td.opponents; o++) safe *= td.probs[(t * td.opponents + o) * td.classes];
+    m.set(ORDER37[t], Math.max(0, Math.min(1, 1 - safe)));
+  }
+  return m;
+}
+
 const sameMultiset = (a: string[], b: string[]) => a.slice().sort().join() === b.slice().sort().join();
 
 /** 버릇 강도별로 버릇대로 둘 확률: 약 / 중 / 강 */
@@ -96,8 +114,17 @@ export class MiaiPlayer {
   /** MIAI 후보 중 둘 수 있는 게 없어 대신 둔 횟수 */
   fallbacks = 0;
   decisions = 0;
+  /** 위험도도 계산할까(추천 AI 에서만) */
+  wantDanger = false;
+  /** 마지막 내 차례의 패별 방총 위험도 0~1 (kobalab 표기 'm5', 'm0' …) */
+  lastDanger: Map<string, number> | null = null;
   /** 마지막 결정을 누가 했는지(추천 표시용) */
   lastSource: 'miai' | 'kobalab' = 'kobalab';
+  /** 마지막 메시지가 실제로 고를 게 있는 순간이었나 */
+  lastDecided = false;
+  /** 마지막 결정의 종류와 MIAI 원래 결과(복기용) */
+  lastKind: 'turn' | 'claim' | null = null;
+  lastResult: StepResult | null = null;
   /** 점검용: MIAI 후보를 하나도 못 쓸 때 */
   onFallback?: (info: unknown) => void;
 
@@ -117,6 +144,8 @@ export class MiaiPlayer {
   action(msg: any, cb?: (r?: any) => void) {
     // 선택지는 kobalab AI 가 메시지를 반영하기 전에 계산해야 정확하다(후리텐 처리 순서 때문).
     const decide = cb ? this.needDecision(msg) : null;
+    this.lastDecided = !!decide;
+    this.lastKind = decide;
 
     let backupReply: Reply;
     this.backup.action(msg, cb ? (r?: Reply) => { backupReply = r; } : undefined);
@@ -259,7 +288,10 @@ export class MiaiPlayer {
       this.sid = this.backend.open(this.b._id, st.bot, st.eastOnly);
     }
     const sid = await this.sid;
-    const res = await this.backend.feed(sid, events);
+    const outcome = this.wantDanger && kind === 'turn';
+    const res = await this.backend.feed(sid, events, outcome);
+    this.lastResult = res;
+    this.lastDanger = outcome && res.tile_danger ? dangerMap(res.tile_danger) : null;
     this.decisions++;
     const r = this.choose(res, kind);
     if (r === null) this.onFallback?.({ kind, hand: this.b.shoupai.toString(), top: res.top_k.map((c) => c.label), claim: this.claim });

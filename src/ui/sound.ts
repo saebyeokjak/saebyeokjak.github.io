@@ -82,7 +82,23 @@ function clack(at: number, loud = 1, pitch = 1) {
   t.stop(at + 0.1);
 }
 
-export type SoundKind = 'discard' | 'riichi' | 'call' | 'draw';
+function chime(at: number, freq: number, len: number) {
+  const c = ctx!;
+  for (const [type, mul, vol] of [['triangle', 1, 0.28], ['sine', 2, 0.08]] as const) {
+    const o = c.createOscillator();
+    o.type = type;
+    o.frequency.value = freq * mul;
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(vol, at + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0005, at + len);
+    o.connect(g).connect(master!);
+    o.start(at);
+    o.stop(at + len + 0.05);
+  }
+}
+
+export type SoundKind = 'discard' | 'riichi' | 'call' | 'draw' | 'rankup';
 
 export function playSound(kind: SoundKind) {
   const c = audio();
@@ -105,6 +121,10 @@ export function playSound(kind: SoundKind) {
       break;
     case 'draw':
       clack(now, 0.22, 1.4);
+      break;
+    case 'rankup':
+      // 도-미-솔-도 짧은 팡파레
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => chime(now + i * 0.12, f, i === 3 ? 0.9 : 0.5));
       break;
   }
 }

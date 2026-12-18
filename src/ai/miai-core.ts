@@ -23,6 +23,17 @@ export interface StepResult {
   chosen_action: number;
   reply: MjaiEvent | null;
   top_k: Candidate[];
+  /** withOutcome 일 때: [physical_tiles(37)][opponents(3)][classes(7)], 0번 칸 = 방총 안 함 */
+  tile_danger?: { physical_tiles: number; opponents: number; classes: number; probs: number[] };
+}
+
+interface GpuOut {
+  logits: Float32Array;
+  probabilities: Float32Array;
+  outcomeActionProbs?: Float32Array;
+  outcomeTileDanger?: Float32Array;
+  outcomeValueProbs?: Float32Array;
+  outcomeTemperature?: Float32Array;
 }
 
 /** 무거운 신경망 계산만 GPU 에 맡길 때 쓰는 부분(브라우저 WebGPU). Node 에서는 쓰지 않는다. */
@@ -30,7 +41,7 @@ export interface GpuCompute {
   actions: number;
   cellElems: number;
   createRing(): { reset(): void; destroy(): void };
-  advance(ring: any, cells: Int16Array, masks: Uint8Array, frames: number): Promise<{ logits: Float32Array; probabilities: Float32Array }>;
+  advance(ring: any, cells: Int16Array, masks: Uint8Array, frames: number, withOutcome: boolean): Promise<GpuOut>;
 }
 
 interface Wasm {
@@ -100,10 +111,10 @@ export class MiaiEngine {
     return id;
   }
 
-  feed(id: number, events: MjaiEvent | MjaiEvent[]): StepResult {
+  feed(id: number, events: MjaiEvent | MjaiEvent[], withOutcome = false): StepResult {
     const s = this.sessions.get(id);
     if (!s) throw new Error('miai: 없는 세션');
-    const out = this.withString(JSON.stringify(events), (j) => this.wasm._mikiri_session_feed_json(s, j, 0));
+    const out = this.withString(JSON.stringify(events), (j) => this.wasm._mikiri_session_feed_json(s, j, withOutcome ? 1 : 0));
     if (!out) throw new Error(lastError(this.wasm));
     return JSON.parse(this.wasm.UTF8ToString(out));
   }
@@ -117,9 +128,9 @@ export class MiaiEngine {
   }
 
   /** GPU 세션이면 GPU 로, 아니면 WASM(CPU) 로 계산한다 */
-  async feedAny(id: number, events: MjaiEvent[]): Promise<StepResult> {
+  async feedAny(id: number, events: MjaiEvent[], withOutcome = false): Promise<StepResult> {
     const ring = this.rings.get(id);
-    if (!ring || !this.gpu) return this.feed(id, events);
+    if (!ring || !this.gpu) return this.feed(id, events, withOutcome);
     const w = this.wasm;
     const gpu = this.gpu;
     const s = this.sessions.get(id)!;
@@ -127,21 +138,38 @@ export class MiaiEngine {
     const cellsPtr = w._malloc(C * 2), maskPtr = w._malloc(A), emitPtr = w._malloc(4), resetPtr = w._malloc(4);
     let batchCells: Int16Array[] = [];
     let batchMasks: Uint8Array[] = [];
-    let last: { logits: Float32Array; probabilities: Float32Array; mask: Uint8Array } | null = null;
+    let last: (GpuOut & { mask: Uint8Array }) | null = null;
     let consumed = 0;
-    const flush = async () => {
-      const n = batchCells.length;
-      if (!n) return;
+    const run = async (from: number, to: number, outcome: boolean) => {
+      const n = to - from;
+      if (n <= 0) return;
       const cells = new Int16Array(n * C);
       const masks = new Uint8Array(n * A);
-      batchCells.forEach((c, i) => cells.set(c, i * C));
-      batchMasks.forEach((m, i) => masks.set(m, i * A));
-      const out = await gpu.advance(ring, cells, masks, n);
+      for (let i = 0; i < n; i++) {
+        cells.set(batchCells[from + i], i * C);
+        masks.set(batchMasks[from + i], i * A);
+      }
+      const out = await gpu.advance(ring, cells, masks, n, outcome);
       last = {
         logits: out.logits.slice((n - 1) * A, n * A),
         probabilities: out.probabilities.slice((n - 1) * A, n * A),
-        mask: batchMasks[n - 1],
+        mask: batchMasks[to - 1],
+        // 위험도 등은 마지막 한 프레임만 따로 계산하므로 그대로 쓴다
+        ...(outcome ? {
+          outcomeActionProbs: out.outcomeActionProbs, outcomeTileDanger: out.outcomeTileDanger,
+          outcomeValueProbs: out.outcomeValueProbs, outcomeTemperature: out.outcomeTemperature,
+        } : {}),
       };
+    };
+    const flush = async (final = false) => {
+      const n = batchCells.length;
+      if (!n) return;
+      if (final && withOutcome) {
+        await run(0, n - 1, false);
+        await run(n - 1, n, true);
+      } else {
+        await run(0, n, false);
+      }
       batchCells = [];
       batchMasks = [];
     };
@@ -170,22 +198,28 @@ export class MiaiEngine {
           if (batchCells.length >= 32) await flush();
         }
       }
-      await flush();
+      await flush(true);
     } finally {
       w._free(cellsPtr); w._free(maskPtr); w._free(emitPtr); w._free(resetPtr);
     }
-    const out = last as { logits: Float32Array; probabilities: Float32Array; mask: Uint8Array } | null;
+    const out = last as (GpuOut & { mask: Uint8Array }) | null;
     if (!out) return { acted: false, frames_consumed: consumed, chosen_action: -1, reply: null, top_k: [] };
-    const lp = w._malloc(A * 4), pp = w._malloc(A * 4), mp = w._malloc(A);
+    const put = (a?: Float32Array) => {
+      if (!a) return 0;
+      const p = w._malloc(a.byteLength);
+      w.HEAPF32.set(a, p >> 2);
+      return p;
+    };
+    const lp = put(out.logits), pp = put(out.probabilities), mp = w._malloc(A);
+    const oa = put(out.outcomeActionProbs), td = put(out.outcomeTileDanger);
+    const vp = put(out.outcomeValueProbs), tp = put(out.outcomeTemperature);
     try {
-      w.HEAPF32.set(out.logits, lp >> 2);
-      w.HEAPF32.set(out.probabilities, pp >> 2);
       w.HEAPU8.set(out.mask, mp);
-      const r = w._mikiri_session_format_external_result_json(s, lp, pp, mp, consumed, 1, 0, 0, 0, 0, 0);
+      const r = w._mikiri_session_format_external_result_json(s, lp, pp, mp, consumed, 1, 0, oa, td, vp, tp);
       if (!r) throw new Error(lastError(w));
       return JSON.parse(w.UTF8ToString(r));
     } finally {
-      w._free(lp); w._free(pp); w._free(mp);
+      for (const p of [lp, pp, mp, oa, td, vp, tp]) if (p) w._free(p);
     }
   }
 

@@ -5,6 +5,20 @@ import { HumanPlayer, type PlaySettings } from './human.ts';
 import LegacyAI from './legacy/player-0004.js';
 import { MiaiPlayer, type Habit, type MiaiBackend } from '../ai/miai-player.ts';
 import type { SeatSetup } from '../opponents.ts';
+import { analyzePaipu, sameDecision, type EvalStats, type GameStats } from './stats.ts';
+
+/** 한 메시지에 대한 내 수와 AI 1순위 */
+interface EvalSlot {
+  counted: boolean;
+  aiDone: boolean;
+  humanDone: boolean;
+  wasRiichi: boolean;
+  ai?: Record<string, string>;
+  aiDecided?: boolean;
+  src?: 'miai' | 'kobalab';
+  human?: Record<string, string>;
+  asked?: boolean;
+}
 
 /** 입문(kobalab 0004) / 초보(kobalab 최신) / 중급(MIAI + 실수) / 고수(MIAI) */
 export type Level = 'intro' | 'beginner' | 'mid' | 'expert';
@@ -48,6 +62,8 @@ export interface GameConfig {
   opponents: Opponent[];
   /** 설정 화면에서 고른 값(랜덤 포함). 다음 판에서 랜덤을 새로 뽑을 때 쓴다 */
   seats?: SeatSetup[];
+  /** 랭크전이면 시작할 때의 단계 */
+  ranked?: { step: number };
 }
 
 /** 껐다 켜도 이어서 둘 수 있도록 저장하는 내용: 패산 + 모든 자리의 응답 기록 */
@@ -61,6 +77,8 @@ export interface SaveData {
   replies: (Record<string, string> | null)[][];
   /** 이 대국에서 추천을 봤는가 */
   practice?: boolean;
+  /** 진행 중인 실력 평가 집계 */
+  eval?: EvalStats;
 }
 
 export interface HistoryEntry {
@@ -73,6 +91,12 @@ export interface HistoryEntry {
   opponents?: Opponent[];
   /** 추천을 보며 둔 연습 대국 */
   practice?: boolean;
+  /** 랭크전이었다면 단위 변화 */
+  ranked?: { before: { i: number; pts: number }; after: { i: number; pts: number }; delta: number; promoted: boolean; demoted: boolean };
+  stats?: GameStats;
+  eval?: EvalStats;
+  /** 전체 기록이 IndexedDB 에 저장돼 있다(복기 가능) */
+  hasPaipu?: boolean;
 }
 
 export interface Storage {
@@ -166,6 +190,7 @@ class SeatProxy {
     }
     this.inner.action(msg, (reply?: Record<string, string>) => {
       this.log[my] = reply ?? null;
+      if (this.isHuman) this.session.noteHumanReply(reply);
       this.session.scheduleSave();
       // 사람처럼 생각하는 시간: 계산이 일찍 끝나도 조금 기다렸다 낸다
       const wait = think - (Date.now() - start);
@@ -192,10 +217,19 @@ export class GameSession {
   ended = false;
   callout: Callout | null = null;
   onFinish: (paipu: any) => void = () => {};
+  /** 대국 결과를 전적에 남기기 직전에 불린다. 돌려준 값은 전적에 함께 저장된다(랭크 반영용) */
+  beforeRecord: (entry: HistoryEntry) => Partial<HistoryEntry> | void = () => {};
+  /** 랭크전 결과(최종 결과 창에 보여 주기용) */
+  rankChange: any = null;
+  /** 이 대국에서 새로 달성한 업적 */
+  newAchievements: { icon: string; name: string }[] = [];
   /** 추천(연습용): 내 자리를 같이 보는 AI 와 그 AI 의 이번 수 */
   advisor: MiaiPlayer | null = null;
   hint: { reply: Record<string, string> | undefined; source: 'miai' | 'kobalab' } | null = null;
+  /** 위험패 표시(연습): 내 차례에 패마다 방총 확률 */
+  danger: Map<string, number> | null = null;
   private hintSeq = 0;
+  private evalCur: EvalSlot | null = null;
   /** 내 자리에 오는 모든 게임 메시지(소리 내기용). 실제 진행 중일 때만 */
   onEvent: (msg: any) => void = () => {};
   disposed = false;
@@ -296,23 +330,79 @@ export class GameSession {
     if (!adv) return;
     const seq = ++this.hintSeq;
     this.hint = null;
-    if (!live || !(this.human.settings as any).hints) {
+    this.danger = null;
+    if (!live) {
       adv.action(msg);
       return;
     }
+    // 랭크전에서는 추천을 보여 주지 않는다(평가용 비교는 계속)
+    const showHint = !!(this.human.settings as any).hints && !this.data.config.ranked;
+    const showDanger = !!(this.human.settings as any).showDanger && !this.data.config.ranked;
+    adv.wantDanger = showDanger;
+    let wasRiichi = false;
+    try {
+      wasRiichi = !!this.human.shoupai?.lizhi;
+    } catch {
+      /* 아직 자리가 안 정해졌으면 무시 */
+    }
+    // 실력 평가: 이번 메시지에서 내 수와 AI 의 1순위를 비교한다
+    const ev: EvalSlot = { counted: false, aiDone: false, humanDone: false, wasRiichi };
+    this.evalCur = ev;
     adv.action(msg, (reply?: Record<string, string>) => {
-      if (seq !== this.hintSeq || this.disposed) return;
+      if (this.disposed) return;
+      ev.ai = reply;
+      ev.aiDone = true;
+      ev.src = adv.lastSource;
+      this.tryEval(ev);
+      if (showDanger && seq === this.hintSeq && adv.lastDanger) {
+        this.danger = adv.lastDanger;
+        this.markPractice();
+        this.emit();
+      }
+      if (!showHint || seq !== this.hintSeq) return;
       if (!reply || !Object.keys(reply).length) {
         // 남의 패에 대해 아무것도 안 하는 게 추천이면 '패스' 를 보여 준다
         if (!msg.dapai && !msg.gang) return;
       }
       this.hint = { reply, source: adv.lastSource };
-      if (!this.data.practice) {
-        this.data.practice = true;
-        this.scheduleSave();
-      }
+      this.markPractice();
       this.emit();
     });
+    // 고를 게 있는 순간이었는지는 메시지를 받은 즉시 정해진다(답은 나중에 올 수 있다)
+    ev.aiDecided ??= adv.lastDecided;
+  }
+
+  /** 추천·위험패를 본 대국은 연습 대국으로 */
+  private markPractice() {
+    if (this.data.practice) return;
+    this.data.practice = true;
+    this.scheduleSave();
+  }
+
+  /** 내가 답한 순간 (평가용) */
+  noteHumanReply(reply: Record<string, string> | undefined) {
+    const ev = this.evalCur;
+    if (!ev || ev.humanDone) return;
+    ev.human = reply;
+    ev.humanDone = true;
+    ev.asked = !!this.human.lastAsk;
+    this.tryEval(ev);
+  }
+
+  private tryEval(ev: EvalSlot) {
+    if (ev.counted || !ev.aiDone || !ev.humanDone) return;
+    ev.counted = true;
+    // 실제로 고를 게 있었던 순간만 센다(리치 후 자동 쯔모기리, 묻지 않고 넘어간 울기 제외)
+    if (!ev.aiDecided || !ev.asked || ev.wasRiichi) return;
+    const e = (this.data.eval ??= { n: 0, agree: 0, miai: 0 });
+    e.n++;
+    const same = sameDecision(ev.ai, ev.human);
+    if (same) e.agree++;
+    if (ev.src === 'miai') {
+      e.miai++;
+      if (same) e.agreeMiai = (e.agreeMiai ?? 0) + 1;
+    }
+    this.scheduleSave();
   }
 
   /**
@@ -381,7 +471,7 @@ export class GameSession {
     this.storage.remove(SAVE_KEY);
     const p = this.game._paipu;
     const hist = loadHistory(this.storage);
-    hist.push({
+    const entry: HistoryEntry = {
       at: Date.now(),
       length: this.data.config.length,
       names: this.game.model.player.slice(),
@@ -389,8 +479,12 @@ export class GameSession {
       point: p.point.slice(),
       defen: p.defen.slice(),
       opponents: this.data.config.opponents,
-      practice: !!this.data.practice,
-    });
+      practice: !!this.data.practice && !this.data.config.ranked,
+      stats: analyzePaipu(p),
+      eval: this.data.eval,
+    };
+    Object.assign(entry, this.beforeRecord(entry) ?? {});
+    hist.push(entry);
     this.storage.set(HISTORY_KEY, JSON.stringify(hist.slice(-1000)));
   }
 

@@ -97,8 +97,8 @@ class MiaiHost implements MiaiBackend {
     return this.call<number>({ kind: 'open', seat, bot, eastOnly });
   }
 
-  feed(sid: number, events: MjaiEvent[]): Promise<StepResult> {
-    return this.call<StepResult>({ kind: 'feed', sid, events });
+  feed(sid: number, events: MjaiEvent[], withOutcome = false): Promise<StepResult> {
+    return this.call<StepResult>({ kind: 'feed', sid, events, withOutcome });
   }
 
   /** 개발 점검: GPU 와 CPU 결과 비교 */

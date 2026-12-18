@@ -9,6 +9,12 @@ import { resolveSeats, hasRandom, LEVEL_LABEL } from '../opponents.ts';
 import { miaiHost, modelCached, MODEL_MB, type LoadState } from '../ai/miai-host.ts';
 import type { MiaiBackend } from '../ai/miai-player.ts';
 import { OpponentSetup } from './OpponentSetup.tsx';
+import { ProfileScreen } from './Profile.tsx';
+import { ReviewScreen } from './Review.tsx';
+import { savePaipu } from '../engine/paipu-store.ts';
+import { recordGame } from '../achievements.ts';
+import { RankBadge, RankBar } from './RankBadge.tsx';
+import { loadRank, newRank, applyGame, rankedOpponents, celestialLv, RANK_KEY, type RankState } from '../rank.ts';
 import { GameScreen } from './Game.tsx';
 import { preloadTiles } from './tiles.tsx';
 
@@ -20,6 +26,34 @@ export function App() {
   const [save, setSave] = useState<SaveData | null>(() => loadSave(browserStorage));
   const [history, setHistory] = useState<HistoryEntry[]>(() => loadHistory(browserStorage));
   const finalChoice = useRef<'next' | 'home'>('next');
+  const [view, setView] = useState<'home' | 'profile' | 'review'>('home');
+  const [reviewEntry, setReviewEntry] = useState<HistoryEntry | null>(null);
+  const [rank, setRankState] = useState<RankState>(() => loadRank((k) => localStorage.getItem(k)));
+  const rankRef = useRef(rank);
+  rankRef.current = rank;
+  const setRank = (r: RankState) => {
+    rankRef.current = r;
+    setRankState(r);
+    localStorage.setItem(RANK_KEY, JSON.stringify(r));
+  };
+  /** 지금 단위에 맞는 랭크전 설정 */
+  const rankedConfig = (length: GameLength): GameConfig => ({
+    length, opponents: rankedOpponents(rankRef.current.i), ranked: { step: rankRef.current.i },
+  });
+  /** 진행 중인 랭크전을 버리고 새로 시작하면 4위(점수 변동 없음)로 처리한다 */
+  const abandonRanked = (sv: SaveData | null) => {
+    if (!sv?.config.ranked) return;
+    setRank(applyGame(rankRef.current, 4, 25000, sv.config.length).state);
+  };
+  const confirmDiscard = (sv: SaveData | null) => {
+    if (!sv) return true;
+    const msg = sv.config.ranked
+      ? '진행 중인 랭크전이 있어요. 새로 시작하면 그 랭크전은 4위로 처리됩니다. 시작할까요?'
+      : '진행 중인 대국이 있어요. 새로 시작하면 이전 대국은 사라집니다. 시작할까요?';
+    if (!confirm(msg)) return false;
+    abandonRanked(sv);
+    return true;
+  };
   useEffect(() => {
     document.body.classList.toggle('show-corners', settings.tileCorners);
   }, [settings.tileCorners]);
@@ -63,11 +97,37 @@ export function App() {
   const begin = (opts: LaunchOpts) => {
     const cur = settingsRef.current;
     const s = new GameSession({ ...opts, settings: cur, storage: browserStorage, speed: speedValue(cur), miai: miaiHost, advisorBackend });
+    // 랭크전: 대국이 끝나는 순간 단위 포인트를 반영한다
+    s.beforeRecord = (entry) => {
+      const extra: Partial<HistoryEntry> = {};
+      if (s.config.ranked) {
+        const { state, change } = applyGame(rankRef.current, entry.rank[0], entry.defen[0], s.config.length);
+        setRank(state);
+        s.rankChange = change;
+        extra.ranked = change;
+      }
+      // 복기용 전체 기록 저장 + 업적 확인
+      const paipu = s.game._paipu;
+      savePaipu(entry.at, paipu).catch(() => {});
+      extra.hasPaipu = true;
+      try {
+        s.newAchievements = recordGame(paipu, { ...entry, ...extra }, loadHistory(browserStorage), s.config.ranked ? rankRef.current : null);
+      } catch {
+        s.newAchievements = [];
+      }
+      s.emit();
+      return extra;
+    };
     s.onFinish = () => {
       setHistory(loadHistory(browserStorage));
       if (finalChoice.current === 'next') {
         // 무한 대국: 같은 상대와 다음 판. 랜덤 자리는 새로 뽑는다.
         const cfg = s.config;
+        if (cfg.ranked) {
+          // 랭크전은 바뀐 단위에 맞는 상대로 다음 판
+          launch({ config: rankedConfig(cfg.length) });
+          return;
+        }
         const reroll = cfg.seats?.some(hasRandom);
         launch({ config: reroll ? { ...cfg, opponents: resolveSeats(cfg.seats!, cfg.opponents) } : { ...cfg } });
       } else {
@@ -99,15 +159,28 @@ export function App() {
           onHome={goHome}
           onFinalChoice={(c) => { finalChoice.current = c; }}
         />
+      ) : view === 'review' && reviewEntry ? (
+        <ReviewScreen entry={reviewEntry} onBack={() => setView('profile')} />
+      ) : view === 'profile' ? (
+        <ProfileScreen history={history} rank={rank} onBack={() => setView('home')}
+          onStartRank={(i) => setRank(newRank(i))}
+          onReview={(h) => { setReviewEntry(h); setView('review'); }} />
       ) : (
         <Home
+          rank={rank}
+          onProfile={() => setView('profile')}
+          onRanked={(length) => {
+            if (!confirmDiscard(save)) return;
+            setSettings({ ...settings, lastLength: length });
+            launch({ config: rankedConfig(length) });
+          }}
           save={save}
           history={history}
           settings={settings}
           onSeats={(seats) => setSettings({ ...settings, seats })}
           onResume={() => save && launch({ saved: save })}
           onStart={(length) => {
-            if (save && !confirm('진행 중인 대국이 있어요. 새로 시작하면 이전 대국은 사라집니다. 시작할까요?')) return;
+            if (!confirmDiscard(save)) return;
             setSettings({ ...settings, lastLength: length });
             launch({ config: { length, opponents: resolveSeats(settings.seats), seats: settings.seats } });
           }}
@@ -131,7 +204,7 @@ const advisorBackend: MiaiBackend = {
     if (miaiHost.state.status !== 'ready' && !(await modelCached())) throw new Error('MIAI 모델 없음');
     return miaiHost.open(seat, bot, eastOnly);
   },
-  feed: (sid, events) => miaiHost.feed(sid, events),
+  feed: (sid, events, withOutcome) => miaiHost.feed(sid, events, withOutcome),
   close: (sid) => miaiHost.close(sid),
 };
 
@@ -175,7 +248,10 @@ function Prep({ phase, onDownload, onFallback, onCancel }: {
   );
 }
 
-function Home({ save, history, settings, onSeats, onResume, onStart }: {
+function Home({ save, history, settings, onSeats, onResume, onStart, onProfile, onRanked, rank }: {
+  onProfile: () => void;
+  onRanked: (length: GameLength) => void;
+  rank: RankState;
   save: SaveData | null;
   history: HistoryEntry[];
   settings: AppSettings;
@@ -195,6 +271,10 @@ function Home({ save, history, settings, onSeats, onResume, onStart }: {
   return (
     <div class="home">
       <div class="sky" />
+      <button class="profile-btn" onClick={onProfile} aria-label="프로필">
+        <RankBadge i={rank.i} size="sm" lv={celestialLv(rank)} />
+        <span class="pb-label">프로필</span>
+      </button>
       <header class="logo">
         <div class="moon" />
         <h1>새벽작</h1>
@@ -203,27 +283,38 @@ function Home({ save, history, settings, onSeats, onResume, onStart }: {
 
       {save && (
         <button class="big resume" onClick={onResume}>
-          <span class="b-main">▶ 이어하기</span>
+          <span class="b-main">▶ 이어하기{save.config.ranked ? ' · 랭크전' : ''}</span>
           <span class="b-sub">
             {LENGTH_LABEL[save.config.length]} · {save.walls.length}국째 · {save.config.opponents.map((o) => o.icon + (o.hidden?.includes('level') ? '?' : LEVEL_LABEL[o.level])).join('  ')}
           </span>
         </button>
       )}
 
-      <section class="card setup">
-        <h2>새 대국</h2>
-        <div class="seg">
-          {(['hanchan', 'tonpu'] as GameLength[]).map((l) => (
-            <button key={l} class={length === l ? 'on' : ''} onClick={() => setLength(l)}>{LENGTH_LABEL[l]}</button>
-          ))}
+      <div class="seg length-seg">
+        {(['hanchan', 'tonpu'] as GameLength[]).map((l) => (
+          <button key={l} class={length === l ? 'on' : ''} onClick={() => setLength(l)}>{LENGTH_LABEL[l]}</button>
+        ))}
+      </div>
+
+      <section class="card ranked-card">
+        <h2 class="st-title">랭크전 <button class="more" onClick={onProfile}>프로필 ▶</button></h2>
+        <div class="rk-body">
+          <RankBadge i={rank.i} size="md" lv={celestialLv(rank)} />
+          <RankBar r={rank} />
         </div>
-        <div class="rule-note">작혼 단위전 규칙 · 적도라 3장 · 25,000점 시작</div>
+        <p class="note">단위에 맞춰 상대가 정해지고, 순위와 점수로 포인트가 오르내려요. 랭크전에서는 추천이 꺼집니다.</p>
+        <button class="big primary" onClick={() => onRanked(length)}>랭크전 시작</button>
+      </section>
+
+      <section class="card setup">
+        <h2>자유 대국</h2>
+        <div class="rule-note">작혼 단위전 규칙 · 적도라 3장 · 25,000점 시작 · 상대를 직접 고르기</div>
         <OpponentSetup seats={settings.seats} onChange={onSeats} />
         <button class="big primary" onClick={() => onStart(length)}>대국 시작</button>
       </section>
 
       <section class="card stats">
-        <h2>전적</h2>
+        <h2 class="st-title">전적 <button class="more" onClick={onProfile}>자세히 ▶</button></h2>
         {n === 0 ? (
           <p class="note">아직 끝낸 대국이 없어요.</p>
         ) : (

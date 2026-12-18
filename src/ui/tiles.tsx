@@ -27,18 +27,13 @@ export function preloadTiles() {
   }
 }
 
-const KO_NAME: Record<string, string> = { m: '만', p: '통', s: '삭' };
-const ZI_NAME = ['', '동', '남', '서', '북', '백', '발', '중'];
-export function tileLabel(p: string): string {
-  const s = p[0], d = +p[1];
-  if (s === 'z') return ZI_NAME[d];
-  return (d === 0 ? '적5' : d) + KO_NAME[s];
-}
+import { tileLabel } from '../tile-names.ts';
+export { tileLabel };
 
 /** 모서리 숫자 표시에 쓰는 짧은 글자 */
 function cornerText(id: string): string {
   const s = id[0], d = +id[1];
-  if (s === 'z') return ZI_NAME[d];
+  if (s === 'z') return tileLabel(id);
   return String(d === 0 ? 5 : d);
 }
 
@@ -53,14 +48,28 @@ export interface TileProps {
 }
 
 /** 패 하나. w 는 세워진 패의 가로 폭(px). side 면 눕혀서 그린다. */
+/** 지금 판의 도라(표시패 다음 패). 화면을 그릴 때마다 갱신한다 */
+export const doraState = { set: new Set<string>() };
+
+/** 도라 표시패 → 실제 도라 */
+export function doraFromIndicator(p: string): string {
+  const s = p[0];
+  let n = +p[1] || 5;
+  if (s === 'z') n = n <= 4 ? (n % 4) + 1 : ((n - 4) % 3) + 5;
+  else n = (n % 9) + 1;
+  return s + n;
+}
+
 export function Tile({ p, w, back, side, dim, class: cls, onClick }: TileProps) {
   const h = Math.round(w * 1.34 * 10) / 10;
   const id = p ? p.slice(0, 2) : '';
   const face = !(back || !id || id[1] === '_');
+  // 도라와 빨간 5 는 반짝인다
+  const isDora = face && (id[1] === '0' || doraState.set.has(id));
   const style = side
     ? { width: h + 'px', height: w + 'px' }
     : { width: w + 'px', height: h + 'px' };
-  const classes = ['tile', face ? 'suit-' + id[0] : 'back', side ? 'side' : '', dim ? 'dim' : '', id[1] === '0' ? 'aka' : '', cls ?? '']
+  const classes = ['tile', face ? 'suit-' + id[0] : 'back', side ? 'side' : '', dim ? 'dim' : '', id[1] === '0' ? 'aka' : '', isDora ? 'dora' : '', cls ?? '']
     .filter(Boolean).join(' ');
   return (
     <div class={classes} style={style} onClick={onClick} aria-label={face ? tileLabel(id) : '뒷면'}>
@@ -68,6 +77,7 @@ export function Tile({ p, w, back, side, dim, class: cls, onClick }: TileProps) 
         <img class="glyph" src={tileSrc(id)} alt="" draggable={false}
           style={side ? { width: w * 0.9 + 'px', height: h * 0.9 + 'px' } : undefined} />
       )}
+      {isDora && <span class="shine" />}
       {face && <span class="corner" style={{ fontSize: Math.max(7, w * 0.3) + 'px' }}>{cornerText(id)}</span>}
     </div>
   );

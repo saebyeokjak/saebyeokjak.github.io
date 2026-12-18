@@ -28,7 +28,7 @@ async function start(m: any): Promise<MiaiEngine> {
         actions: a.actions,
         cellElems: a.keys * a.slots,
         createRing: () => gpu.createRing(),
-        advance: (ring, cells, masks, frames) => gpu.advance(ring, cells, masks, frames, false),
+        advance: (ring, cells, masks, frames, outcome) => gpu.advance(ring, cells, masks, frames, outcome),
       });
       backend = 'webgpu';
     } catch (e) {
@@ -99,7 +99,7 @@ self.onmessage = async (e: MessageEvent) => {
       case 'feed': {
         const eng = await engine!;
         const t = performance.now();
-        const value = await serial(() => eng.feedAny(m.sid, m.events));
+        const value = await serial(() => eng.feedAny(m.sid, m.events, !!m.withOutcome));
         postMessage({ id: m.id, ok: true, value, ms: performance.now() - t });
         return;
       }

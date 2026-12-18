@@ -1,0 +1,140 @@
+/**
+ * 프로필: 단위 배지와 포인트, 시작 단위 고르기(랭크전 전에만), 내 성적.
+ */
+import { useState } from 'preact/hooks';
+import type { HistoryEntry } from '../engine/session.ts';
+import { STEPS, stepName, celestialLv, type RankState } from '../rank.ts';
+import { RankBadge, RankBar } from './RankBadge.tsx';
+import { StatsBody } from './Stats.tsx';
+import { diagnose, loadStyleStats, STYLE_NAME } from '../diagnosis.ts';
+import { ACHIEVEMENTS, loadAchv, loadWins } from '../achievements.ts';
+import { ShoupaiView } from './Game.tsx';
+
+export function ProfileScreen({ history, rank, onBack, onStartRank, onReview }: {
+  history: HistoryEntry[];
+  rank: RankState;
+  onBack: () => void;
+  onReview: (h: HistoryEntry) => void;
+  /** 시작 단위를 정한다(랭크 초기화 포함) */
+  onStartRank: (i: number) => void;
+}) {
+  const [choosing, setChoosing] = useState(false);
+  const fresh = rank.games === 0;
+  const dg = diagnose(history, loadStyleStats());
+  const achv = loadAchv();
+  const wins = loadWins().slice(-12).reverse();
+  const [allWins, setAllWins] = useState(false);
+
+  const pick = (i: number) => {
+    if (!fresh && !confirm(`랭크를 초기화하고 ${stepName(i)}부터 다시 시작할까요? 지금 단위와 포인트는 사라집니다.`)) return;
+    onStartRank(i);
+    setChoosing(false);
+  };
+
+  return (
+    <div class="home stats-screen">
+      <div class="sky" />
+      <header class="st-head">
+        <button class="back" onClick={onBack}>◀ 홈</button>
+        <h1>프로필</h1>
+      </header>
+
+      <section class="card rank-card">
+        <div class="rc-top">
+          <RankBadge i={rank.i} size="lg" lv={celestialLv(rank)} />
+        </div>
+        <RankBar r={rank} />
+        <div class="rc-meta">
+          <span>랭크전 {rank.games}판</span>
+          <span>최고 <RankBadge i={rank.peak} size="sm" /></span>
+        </div>
+        {fresh && !choosing && (
+          <div class="rc-start">
+            <p class="note">아직 랭크전을 두지 않았어요. 실력에 맞는 단위에서 시작할 수 있어요.</p>
+            <button class="secondary" onClick={() => setChoosing(true)}>시작 단위 고르기</button>
+          </div>
+        )}
+        {!fresh && !choosing && (
+          <button class="link-btn" onClick={() => setChoosing(true)}>랭크 초기화…</button>
+        )}
+        {choosing && (
+          <div class="rc-choose">
+            <p class="note">{fresh ? '어디서 시작할까요? 단위가 높을수록 상대가 강해요.' : '초기화한 뒤 시작할 단위를 고르세요.'}</p>
+            <div class="rc-grid">
+              {STEPS.map((_, i) => (
+                <button key={i} class={'rc-opt' + (i === rank.i ? ' on' : '')} onClick={() => pick(i)}>
+                  <RankBadge i={i} size="sm" />
+                </button>
+              ))}
+            </div>
+            <button class="link-btn" onClick={() => setChoosing(false)}>취소</button>
+          </div>
+        )}
+      </section>
+
+      <section class="card">
+        <h2>기풍진단</h2>
+        {!dg ? (
+          <p class="note">국 단위 기록이 40국 이상 쌓이면 진단해 드려요. 지금 {history.filter((h) => !h.practice).reduce((a, h) => a + (h.stats?.kyoku ?? 0), 0)}국.</p>
+        ) : (
+          <>
+            <div class="dg-type">
+              <span class="dg-main">{dg.main}</span>
+              {dg.sub && <span class="dg-sub">{dg.sub}</span>}
+            </div>
+            <p class="dg-summary">{dg.summary}</p>
+            <div class="dg-axes">
+              {dg.axes.map((a) => (
+                <div class="dg-axis" key={a.key}>
+                  <span class="dg-label">{a.label}</span>
+                  <div class="dg-track"><div class="dg-fill" style={{ width: a.score + '%' }} /><div class="dg-mid" /></div>
+                  <span class="dg-val" title={'평균 ' + a.ref}>{a.value}</span>
+                </div>
+              ))}
+            </div>
+            {dg.closest && (
+              <p class="note">🤖 복기해 보니 MIAI <b>{STYLE_NAME[dg.closest.style]}</b> 성향과 가장 비슷하게 뒀어요 ({Math.round(dg.closest.rate * 100)}% 일치).</p>
+            )}
+            <ul class="dg-tips">{dg.tips.map((t) => <li key={t}>{t}</li>)}</ul>
+            <p class="note small">가운데 선이 대략적인 사람 평균이에요. 연습(💡·⚠) 대국은 빼고 계산해요.</p>
+          </>
+        )}
+      </section>
+
+      <section class="card">
+        <h2>업적 <small>{Object.keys(achv).length} / {ACHIEVEMENTS.length}</small></h2>
+        <div class="achv-grid">
+          {ACHIEVEMENTS.map((a) => (
+            <div class={'achv' + (achv[a.id] ? ' got' : '')} key={a.id} title={a.desc}>
+              <span class="achv-icon">{achv[a.id] ? a.icon : '🔒'}</span>
+              <span class="achv-name">{a.name}</span>
+              <span class="achv-desc">{a.desc}</span>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>내가 해낸 화료</h2>
+        {wins.length === 0 ? (
+          <p class="note">만관 이상이나 멋진 역으로 화료하면 여기에 남아요.</p>
+        ) : (
+          (allWins ? wins : wins.slice(0, 4)).map((wr, i) => (
+            <div class="win-rec" key={wr.at + ':' + i}>
+              <div class="wr-head">
+                <b>{wr.limit || wr.yaku.slice(0, 2).join('·')}</b>
+                <span>{wr.defen.toLocaleString()}점 · {wr.tsumo ? '쯔모' : `론 ← ${wr.from ?? ''}`}{wr.dealer ? ' · 오야' : ''}</span>
+                <em>{new Date(wr.at).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' })}</em>
+              </div>
+              <ShoupaiView str={wr.shoupai} w={Math.min(24, (Math.min(window.innerWidth, 520) - 60) / 16)} />
+              <div class="wr-yaku">{wr.yaku.join(' · ')}</div>
+            </div>
+          ))
+        )}
+        {wins.length > 4 && <button class="link-btn" onClick={() => setAllWins(!allWins)}>{allWins ? '접기' : `더 보기 (${wins.length})`}</button>}
+      </section>
+
+      <StatsBody history={history} onReview={onReview} />
+    </div>
+  );
+}

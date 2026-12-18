@@ -17,6 +17,14 @@ export interface AppSettings extends PlaySettings {
   sound: boolean;
   /** 추천 보기(연습). 켠 채 둔 대국은 전적에서 따로 센다 */
   hints: boolean;
+  /** 손패가 몇 샹텐인지 보기 */
+  showShanten: boolean;
+  /** 쯔모기리한 버림패를 어둡게 */
+  showTsumogiri: boolean;
+  /** 대기 패널에 화료 점수 보기 */
+  showScore: boolean;
+  /** 손패에 위험도 보기(연습) */
+  showDanger: boolean;
 }
 
 const KEY = 'saebyeokjak.settings';
@@ -32,6 +40,10 @@ const DEFAULTS: AppSettings = {
   revealRandom: false,
   sound: true,
   hints: false,
+  showShanten: false,
+  showTsumogiri: true,
+  showScore: false,
+  showDanger: false,
 };
 
 export function loadSettings(): AppSettings {

@@ -3,10 +3,13 @@ import Majiang from '@kobalab/majiang-core';
 import type { GameSession } from '../engine/session.ts';
 import type { Pending } from '../engine/human.ts';
 import { windName, yakuName, pingjuName, handLimitName } from '../engine/rules.ts';
-import { Tile, parseMianzi, handTiles } from './tiles.tsx';
+import { Tile, parseMianzi, handTiles, doraState, doraFromIndicator } from './tiles.tsx';
 import type { AppSettings } from '../settings.ts';
 import { opponentTags } from '../opponents.ts';
+import { currentWaits, waitsAfterDiscard, shantenText, type Wait, type WaitInfo } from './waits.ts';
 import { playSound, unlockAudio } from './sound.ts';
+import { RankBadge } from './RankBadge.tsx';
+import { STEPS, stepName } from '../rank.ts';
 import type { Opponent } from '../engine/session.ts';
 
 interface Layout {
@@ -95,6 +98,19 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
   const [menu, setMenu] = useState(false);
   /** 손에서 고른 패: 같은 패가 버림패·부로에서 색으로 보인다 */
   const [focus, setFocus] = useState<string | null>(null);
+  // 화료: 결과 창 전에 누가 이기고 누가 쏘였는지 먼저 보여 준다
+  const huleNow = session.human.pending?.kind === 'hule' ? session.human.pending.hule : null;
+  const [huleShown, setHuleShown] = useState<any>(null);
+  const [celebrated, setCelebrated] = useState(false);
+  const promotedNow = session.human.pending?.kind === 'jieju' && session.rankChange?.promoted && !celebrated;
+  useEffect(() => {
+    if (promotedNow && settings.sound) playSound('rankup');
+  }, [promotedNow]);
+  useEffect(() => {
+    if (!huleNow) return;
+    const t = setTimeout(() => setHuleShown(huleNow), 1700);
+    return () => clearTimeout(t);
+  }, [huleNow]);
 
   const human = session.human;
   const model = human._model;
@@ -103,6 +119,7 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
     return <div class="game loading"><div class="spinner">패를 섞는 중…</div></div>;
   }
 
+  doraState.set = new Set((model.shan?.baopai ?? []).map(doraFromIndicator));
   const names: string[] = session.game.model.player;
   const icons = ['🙂', ...session.config.opponents.map((o) => o.icon)];
   const opps: (Opponent | null)[] = [null, ...session.config.opponents];
@@ -128,7 +145,7 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
           ))}
         </div>
       )}
-      <BoardWrap model={model} me={me} icons={icons} callout={session.callout} focus={focus} />
+      <BoardWrap model={model} me={me} icons={icons} callout={session.callout} focus={focus} markTsumogiri={settings.showTsumogiri} />
 
       <button class="menu-btn" onClick={() => setMenu(true)} aria-label="메뉴">☰</button>
 
@@ -143,23 +160,39 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
         model={model}
         me={me}
         hint={settings.hints ? session.hint : null}
+        danger={settings.showDanger ? session.danger : null}
         onFocus={setFocus}
       />
 
-      {pending?.kind === 'hule' && (
+      {pending?.kind === 'hule' && huleShown !== pending.hule && (
+        <HuleBanner hule={pending.hule} model={model} names={names} icons={icons} me={me} />
+      )}
+      {pending?.kind === 'hule' && huleShown === pending.hule && (
         <HuleDialog hule={pending.hule} model={model} names={names} me={me} onOk={() => human.respond()} />
       )}
       {pending?.kind === 'pingju' && (
         <PingjuDialog pingju={pending.pingju} model={model} names={names} onOk={() => human.respond()} />
       )}
       {pending?.kind === 'jieju' && (
-        <FinalDialog paipu={pending.paipu} names={names} icons={icons} opps={opps}
+        <FinalDialog paipu={pending.paipu} names={names} icons={icons} opps={opps} rankChange={session.rankChange} achv={session.newAchievements}
           onNext={() => { onFinalChoice('next'); human.respond(); }}
           onHome={() => { onFinalChoice('home'); human.respond(); }} />
       )}
 
+      {promotedNow && (
+        <div class="rankup-back" onClick={() => setCelebrated(true)}>
+          <div class="rankup">
+            <div class="ru-rays" />
+            <div class="ru-title">승단!</div>
+            <RankBadge i={session.rankChange.after.i} size="lg" />
+            <div class="ru-from">{stepName(session.rankChange.before.i)} → {stepName(session.rankChange.after.i)}</div>
+            <div class="ru-tap">눌러서 닫기</div>
+          </div>
+        </div>
+      )}
+
       {menu && (
-        <Menu settings={settings} onSettings={onSettings} onClose={() => setMenu(false)} opps={opps} names={names} icons={icons}
+        <Menu settings={settings} onSettings={onSettings} onClose={() => setMenu(false)} opps={opps} names={names} icons={icons} ranked={!!session.config.ranked}
           onHome={() => { setMenu(false); onHome(); }} />
       )}
     </div>
@@ -169,7 +202,7 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
 // ------------------------------------------------------------------ 탁자
 
 /** 남은 공간을 재서 그 크기에 맞게 탁자를 그린다 */
-function BoardWrap(props: { model: any; me: number; icons: string[]; callout: GameSession['callout']; focus: string | null }) {
+export function BoardWrap(props: { model: any; me: number; icons: string[]; callout: GameSession['callout']; focus: string | null; markTsumogiri: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<{ W: number; H: number } | null>(null);
   useLayoutEffect(() => {
@@ -187,8 +220,8 @@ function BoardWrap(props: { model: any; me: number; icons: string[]; callout: Ga
   );
 }
 
-function Board({ W, H, model, me, icons, callout, focus }: {
-  W: number; H: number; model: any; me: number; icons: string[]; callout: GameSession['callout']; focus: string | null;
+function Board({ W, H, model, me, icons, callout, focus, markTsumogiri }: {
+  W: number; H: number; model: any; me: number; icons: string[]; callout: GameSession['callout']; focus: string | null; markTsumogiri: boolean;
 }) {
   // 가운데 상자 c, 버림패 한 장 폭 tw. 짧은 쪽 방향으로 상자 + 버림패 3줄이 들어가야 한다.
   const short = Math.min(W, H);
@@ -219,6 +252,7 @@ function Board({ W, H, model, me, icons, callout, focus }: {
           {model.changbang}본장 · 공탁 {model.lizhibang} · 남은 {model.shan?.paishu ?? 0}
         </div>
         <div class="dora">
+          <span class="dora-label" style={{ fontSize: c * 0.065 + 'px' }}>도라</span>
           {(model.shan?.baopai ?? []).map((p: string, i: number) => <Tile key={i} p={p} w={c * 0.085} />)}
         </div>
       </div>
@@ -242,7 +276,7 @@ function Board({ W, H, model, me, icons, callout, focus }: {
                 <div class="river-row" key={ri}>
                   {row.map((p, i) => (
                     <Tile key={i} p={p} w={tw} side={p.includes('*')}
-                      class={(p.includes('_') ? 'tsumogiri' : '') + (ri * 6 + i === shown.length - 1 ? ' fresh' : '') + (focus && sameTile(p, focus) ? ' match' : '')} />
+                      class={(markTsumogiri && p.includes('_') ? 'tsumogiri' : '') + (ri * 6 + i === shown.length - 1 ? ' fresh' : '') + (focus && sameTile(p, focus) ? ' match' : '')} />
                   ))}
                 </div>
               ))}
@@ -302,6 +336,14 @@ function OppHand({ sp, rel, W, H, L, c, g, tw, handT, corner, focus }: {
   );
 }
 
+/** 위험패 표시: 누군가에게 방총할 확률 */
+function DangerTag({ d }: { d?: number }) {
+  if (d == null) return null;
+  const pct = d * 100;
+  const cls = pct < 2 ? 'safe' : pct < 8 ? 'warn' : 'risk';
+  return <span class={'dg ' + cls}>{pct < 1 ? '안전' : pct.toFixed(pct < 10 ? 1 : 0) + '%'}</span>;
+}
+
 /** 빨간 5 와 보통 5 는 같은 패로 본다 */
 const sameTile = (p: string, q: string) => p[0] === q[0] && (p[1] === '0' ? '5' : p[1]) === (q[1] === '0' ? '5' : q[1]);
 
@@ -309,7 +351,8 @@ function Meld({ m, w, focus }: { m: string; w: number; focus?: string | null }) 
   return (
     <div class="meld">
       {parseMianzi(m).map((t, i) => (
-        <Tile key={i} p={t.p} w={w} side={t.side} back={t.back} class={focus && !t.back && t.p && sameTile(t.p, focus) ? 'match' : ''} />
+        <Tile key={i} p={t.p} w={w} side={t.side} back={t.back}
+          class={(t.side ? 'called ' : '') + (focus && !t.back && t.p && sameTile(t.p, focus) ? 'match' : '')} />
       ))}
     </div>
   );
@@ -317,83 +360,157 @@ function Meld({ m, w, focus }: { m: string; w: number; focus?: string | null }) 
 
 // ------------------------------------------------------------------ 손패와 버튼
 
-function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hint, onFocus }: {
+function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hint, onFocus, danger }: {
   pending: Pending | null; human: any; hw: number; meldW: number; portrait: boolean;
   settings: AppSettings; model: any; me: number;
   hint: GameSession['hint']; onFocus: (p: string | null) => void;
+  danger: Map<string, number> | null;
 }) {
   useEffect(() => () => onFocus(null), []);
   const [selected, setSelected] = useState<string | null>(null);
   const [riichi, setRiichi] = useState(false);
   const [choose, setChoose] = useState<{ kind: 'chi' | 'peng' | 'gang'; options: string[] } | null>(null);
+  /** 손가락으로 누르고 있는 패: 돋보기와 대기 표시에 쓴다 */
+  const [press, setPress] = useState<{ key: string; x: number; y: number } | null>(null);
 
   const sp = model.shoupai[me];
   const { tiles, zimo } = handTiles(sp);
   const canDiscard = pending && (pending.kind === 'zimo' || pending.kind === 'discard');
   const allowed: string[] = !canDiscard ? [] : riichi && pending!.kind === 'zimo' ? pending!.lizhi : pending!.dapai;
+  const slots = [...tiles.map((p, i) => ({ key: 'h' + i, reply: p })), ...(zimo ? [{ key: 'z', reply: zimo + '_' }] : [])];
+  const replyOf = (key: string | null) => slots.find((s) => s.key === key)?.reply ?? null;
 
   const discardNow = (reply: string) => {
     human.respond({ dapai: reply + (riichi ? '*' : '') });
     setSelected(null);
     setRiichi(false);
+    setPress(null);
+  };
+  const select = (key: string) => {
+    setSelected(key);
+    const r = replyOf(key);
+    if (r) onFocus(r.slice(0, 2));
   };
   const discard = (reply: string, key: string) => {
     if (suppressClick.current) return;
     if (!allowed.includes(reply)) return;
     if (settings.oneTap || selected === key) discardNow(reply);
-    else {
-      setSelected(key);
-      onFocus(reply.slice(0, 2));
-    }
+    else select(key);
   };
 
-  // 드래그로 버리기: 패를 잡고 위로 끌어 올렸다 놓으면 버린다
-  const drag = useRef<{ el: HTMLElement; reply: string; x: number; y: number; id: number; moved: boolean } | null>(null);
+  // ---- 손가락 조작 ----
+  // 누르면 돋보기, 옆으로 밀면 고른 패가 따라 움직이고, 위로 끌어 올렸다 놓으면 버린다
+  const drag = useRef<{ key: string; el: HTMLElement; x: number; y: number; id: number; mode: 'none' | 'slide' | 'discard'; cx: number } | null>(null);
   const suppressClick = useRef(false);
+  const dropHeight = Math.max(36, hw * 0.9);
+  const showPress = (el: HTMLElement, key: string) => {
+    const r = el.getBoundingClientRect();
+    setPress({ key, x: r.left + r.width / 2, y: r.top });
+  };
   const onDown = (e: PointerEvent) => {
     const slot = (e.target as Element).closest('.hand-slot') as HTMLElement | null;
     if (!slot) return;
+    const key = slot.dataset.k!;
     onFocus(slot.dataset.r!.slice(0, 2));
-    if (!canDiscard) return;
-    drag.current = { el: slot, reply: slot.dataset.r!, x: e.clientX, y: e.clientY, id: e.pointerId, moved: false };
+    if (e.pointerType !== 'mouse') showPress(slot, key);
+    drag.current = { key, el: slot, x: e.clientX, y: e.clientY, id: e.pointerId, mode: 'none', cx: 0 };
+  };
+  const capture = (e: PointerEvent) => {
+    try {
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    } catch {
+      /* 이미 손을 뗀 포인터면 무시 */
+    }
   };
   const onMove = (e: PointerEvent) => {
     const d = drag.current;
     if (!d || d.id !== e.pointerId) return;
     const dx = e.clientX - d.x, dy = e.clientY - d.y;
-    if (!d.moved) {
-      if (Math.hypot(dx, dy) < 8) return;
-      d.moved = true;
+    if (d.mode === 'discard') {
+      d.el.style.transform = `translate(${e.clientX - d.cx}px, ${Math.min(dy, 12)}px)`;
+      d.el.classList.toggle('will-drop', -dy > dropHeight && allowed.includes(d.el.dataset.r!));
+      return;
+    }
+    if (canDiscard && -dy > Math.max(26, hw * 0.6) && -dy > Math.abs(e.clientX - d.x) * 0.6) {
+      // 위로 끌기 시작: 지금 고른 패를 들어 올린다
+      d.mode = 'discard';
+      const r = d.el.getBoundingClientRect();
+      d.cx = r.left + r.width / 2;
       d.el.classList.add('dragging');
-      try {
-        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-      } catch {
-        /* 이미 손을 뗀 포인터면 무시 */
+      setPress(null);
+      capture(e);
+      d.el.style.transform = `translate(${e.clientX - d.cx}px, ${Math.min(dy, 12)}px)`;
+      return;
+    }
+    if (Math.abs(dx) > 6) {
+      // 옆으로 밀기: 손가락 아래 패로 고른 패를 옮긴다
+      if (d.mode !== 'slide') {
+        d.mode = 'slide';
+        capture(e);
+      }
+      const under = document.elementFromPoint(e.clientX, d.y)?.closest('.hand-slot') as HTMLElement | null;
+      if (under && under.dataset.k !== d.key) {
+        d.key = under.dataset.k!;
+        d.el = under;
+        select(d.key);
+        if (e.pointerType !== 'mouse') showPress(under, d.key);
       }
     }
-    d.el.style.transform = `translate(${dx}px, ${Math.min(dy, 12)}px)`;
-    d.el.classList.toggle('will-drop', -dy > Math.max(36, hw * 0.9) && allowed.includes(d.reply));
   };
   const onUp = (e: PointerEvent) => {
     const d = drag.current;
     if (!d || d.id !== e.pointerId) return;
     drag.current = null;
-    if (!d.moved) return;
+    setPress(null);
+    if (d.mode === 'none') return;
+    suppressClick.current = true;
+    setTimeout(() => { suppressClick.current = false; }, 0);
+    if (d.mode === 'slide') {
+      select(d.key);
+      return;
+    }
     const dy = e.clientY - d.y;
     d.el.style.transform = '';
     d.el.classList.remove('dragging', 'will-drop');
-    suppressClick.current = true;
-    setTimeout(() => { suppressClick.current = false; }, 0);
-    if (-dy > Math.max(36, hw * 0.9) && allowed.includes(d.reply)) discardNow(d.reply);
+    const r = d.el.dataset.r!;
+    if (-dy > dropHeight && allowed.includes(r)) discardNow(r);
   };
   const onCancel = () => {
     const d = drag.current;
     drag.current = null;
+    setPress(null);
     if (d) {
       d.el.style.transform = '';
       d.el.classList.remove('dragging', 'will-drop');
     }
   };
+
+  // ---- 키보드: ← → 로 고르고 Enter 로 버린다 ----
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement)?.closest?.('input, textarea, .dialog')) return;
+      const pool = canDiscard ? slots.filter((s) => allowed.includes(s.reply)) : slots;
+      if (!pool.length) return;
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        const i = pool.findIndex((s) => s.key === selected);
+        const next = i < 0 ? (e.key === 'ArrowLeft' ? pool.length - 1 : 0)
+          : (i + (e.key === 'ArrowLeft' ? -1 : 1) + pool.length) % pool.length;
+        select(pool[next].key);
+      } else if (e.key === 'Enter' && canDiscard && selected) {
+        const r = replyOf(selected);
+        if (r && allowed.includes(r)) {
+          e.preventDefault();
+          discardNow(r);
+        }
+      } else if (e.key === 'Escape') {
+        setSelected(null);
+        onFocus(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 
   // ---- 추천 ----
   const hr = hint?.reply;
@@ -410,6 +527,21 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hi
     else hintBtn = '패스';
   }
   const hintKey = !hintTile ? null : hintTile.endsWith('_') ? 'z' : 'h' + tiles.indexOf(hintTile);
+
+  // ---- 대기패·샹텐 ----
+  const lookKey = press?.key ?? selected;
+  const lookReply = replyOf(lookKey);
+  const wOpts = { score: settings.showScore, rule: human._rule, alreadyFuriten: human._neng_rong === false };
+  let info: WaitInfo | null = null;
+  let waitsTitle = '';
+  if (sp.lizhi) {
+    info = currentWaits(model, me, { ...wOpts, lizhi: true });
+    waitsTitle = '리치 대기';
+  } else if (canDiscard && lookReply && allowed.includes(lookReply)) {
+    info = waitsAfterDiscard(model, me, lookReply, { ...wOpts, lizhi: riichi });
+    waitsTitle = riichi ? '리치하면 대기' : '버리면 텐파이';
+  }
+  const waits: Wait[] | null = info?.waits ?? null;
 
   const buttons: { label: string; cls: string; act: () => void }[] = [];
   if (pending?.kind === 'zimo' && !riichi) {
@@ -444,9 +576,41 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hi
   const myMelds: string[] = sp._fulou;
   const hintText = riichi ? '리치할 때 버릴 패를 고르세요'
     : canDiscard && !settings.oneTap && selected ? '한 번 더 누르면 버립니다' : '';
+  const pressTile = press ? replyOf(press.key) : null;
+  const loupeW = hw * 2.1;
 
   return (
     <div class="controls">
+      {(settings.showShanten || waits) && (
+        <div class="side-info">
+          {settings.showShanten && <div class="shanten-chip">{shantenText(model, me)}</div>}
+          {waits && (
+            <div class="waits-panel">
+              <div class="wp-title">{waitsTitle}{info?.furiten && <span class="furiten">후리텐</span>}</div>
+              <div class="wp-tiles">
+                {waits.map((w) => (
+                  <span class={'wp-wait' + (w.left === 0 ? ' none' : '')} key={w.tile}>
+                    <Tile p={w.tile} w={Math.max(18, hw * 0.55)} />
+                    <span class="wp-num">
+                      <b>{w.left}장</b>
+                      {settings.showScore && (
+                        <em>{w.ron == null && w.tsumo == null ? '역 없음'
+                          : `${w.ron != null && !info?.furiten ? '론 ' + w.ron.toLocaleString() : ''}${w.ron != null && !info?.furiten && w.tsumo != null ? ' · ' : ''}${w.tsumo != null ? '쯔모 ' + w.tsumo.toLocaleString() : ''}`}</em>
+                      )}
+                    </span>
+                  </span>
+                ))}
+              </div>
+              <div class="wp-sum">남은 {waits.reduce((a, w) => a + w.left, 0)}장</div>
+            </div>
+          )}
+        </div>
+      )}
+      {press && pressTile && (
+        <div class="loupe" style={{ left: press.x - loupeW / 2 + 'px', top: press.y - loupeW * 1.34 - 18 + 'px' }}>
+          <Tile p={pressTile.slice(0, 2)} w={loupeW} />
+        </div>
+      )}
       <div class="action-row" style={{ minHeight: 54 + 'px' }}>
         {hintText && <div class="hint">{hintText}</div>}
         {!hintText && hint && (hintKey || hintBtn) && (
@@ -479,7 +643,8 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hi
             const key = 'h' + i;
             const ok = allowed.includes(p);
             return (
-              <span class="hand-slot" key={key} data-r={p}>
+              <span class="hand-slot" key={key} data-k={key} data-r={p}>
+                {danger && canDiscard && <DangerTag d={danger.get(p)} />}
                 <Tile p={p} w={hw}
                   class={(selected === key ? 'selected ' : '') + (canDiscard && !ok ? 'blocked' : '') + (hintKey === key ? ' recommend' : '')}
                   onClick={() => discard(p, key)} />
@@ -490,7 +655,8 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hi
             <div class="zimo-gap" style={{ width: hw * 0.35 + 'px' }} />
           )}
           {zimo && (
-            <span class="hand-slot" data-r={zimo + '_'}>
+            <span class="hand-slot" data-k="z" data-r={zimo + '_'}>
+              {danger && canDiscard && <DangerTag d={danger.get(zimo)} />}
               <Tile p={zimo} w={hw}
                 class={(selected === 'z' ? 'selected ' : '') + (canDiscard && !allowed.includes(zimo + '_') ? 'blocked' : '') + ' drawn' + (hintKey === 'z' ? ' recommend' : '')}
                 onClick={() => discard(zimo + '_', 'z')} />
@@ -509,6 +675,31 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hi
 
 // ------------------------------------------------------------------ 결과 창
 
+/** 화료 직후: 이긴 사람과 쏘인 사람 */
+function HuleBanner({ hule, model, names, icons, me }: { hule: any; model: any; names: string[]; icons: string[]; me: number }) {
+  const winId = model.player_id[hule.l];
+  const tsumo = hule.baojia == null;
+  const loseId = tsumo ? null : model.player_id[hule.baojia];
+  return (
+    <div class="hule-banner-back">
+      <div class={'hule-banner' + (hule.l === me ? ' mine' : hule.baojia === me ? ' hit' : '')}>
+        <div class="hb-call">{tsumo ? '쯔모!' : '론!'}</div>
+        <div class="hb-who">
+          <span class="hb-win">{icons[winId]} {names[winId]}</span>
+          {tsumo ? (
+            <span class="hb-tsumo">모두에게서 받음</span>
+          ) : (
+            <>
+              <span class="hb-arrow">◀ 방총</span>
+              <span class="hb-lose">{icons[loseId!]} {names[loseId!]}</span>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function seatName(model: any, names: string[], l: number) {
   return names[model.player_id[l]];
 }
@@ -526,7 +717,7 @@ function FenpeiList({ fenpei, model, names }: { fenpei: number[]; model: any; na
   );
 }
 
-function ShoupaiView({ str, w }: { str: string; w: number }) {
+export function ShoupaiView({ str, w }: { str: string; w: number }) {
   const sp = Majiang.Shoupai.fromString(str);
   const { tiles, zimo } = handTiles(sp);
   return (
@@ -605,8 +796,9 @@ function LevelTag({ o, reveal }: { o: Opponent; reveal: boolean }) {
   return <b class={'lv-tag ' + (t === '?' ? '' : o.level)}>{t}</b>;
 }
 
-function FinalDialog({ paipu, names, icons, opps, onNext, onHome }: {
-  paipu: any; names: string[]; icons: string[]; opps: (Opponent | null)[]; onNext: () => void; onHome: () => void;
+function FinalDialog({ paipu, names, icons, opps, rankChange, achv, onNext, onHome }: {
+  paipu: any; names: string[]; icons: string[]; opps: (Opponent | null)[]; rankChange: any;
+  achv: { icon: string; name: string }[]; onNext: () => void; onHome: () => void;
 }) {
   const order = [0, 1, 2, 3].sort((a, b) => paipu.rank[a] - paipu.rank[b]);
   return (
@@ -626,23 +818,40 @@ function FinalDialog({ paipu, names, icons, opps, onNext, onHome }: {
             </div>
           ))}
         </div>
+        {achv.length > 0 && (
+          <div class="final-achv">
+            <span class="fa-title">🏅 업적 달성</span>
+            {achv.map((a) => <span class="fa-item" key={a.name}>{a.icon} {a.name}</span>)}
+          </div>
+        )}
+        {rankChange && (
+          <div class="final-rank">
+            <RankBadge i={rankChange.after.i} size="sm" />
+            <span class={'fr-delta ' + (rankChange.delta >= 0 ? 'plus' : 'minus')}>
+              {rankChange.delta >= 0 ? '+' : ''}{rankChange.delta} pt
+            </span>
+            <span class="fr-state">
+              {rankChange.promoted ? '승단!' : rankChange.demoted ? '강등' : `${rankChange.after.pts} / ${STEPS[rankChange.after.i].need}`}
+            </span>
+          </div>
+        )}
         <div class="final-btns">
           <button class="secondary" onClick={onHome}>홈으로</button>
-          <button class="primary" onClick={onNext}>다음 판 ▶</button>
+          <button class="primary" onClick={onNext}>{rankChange ? '다음 랭크전 ▶' : '다음 판 ▶'}</button>
         </div>
       </div>
     </div>
   );
 }
 
-function Menu({ settings, onSettings, onClose, onHome, opps, names, icons }: {
+function Menu({ settings, onSettings, onClose, onHome, opps, names, icons, ranked }: {
   settings: AppSettings; onSettings: (s: AppSettings) => void; onClose: () => void; onHome: () => void;
-  opps: (Opponent | null)[]; names: string[]; icons: string[];
+  opps: (Opponent | null)[]; names: string[]; icons: string[]; ranked: boolean;
 }) {
   const anyHidden = opps.some((o) => o?.hidden?.length);
   const toggle = (k: typeof toggleKeys[number]) => onSettings({ ...settings, [k]: !settings[k] });
   const rows: [typeof toggleKeys[number], string][] = [
-    ['tileCorners', '패 모서리 숫자 표시'], ['autoHule', '자동 화료'], ['noCall', '울기 안 함 (치·퐁·깡 묻지 않기)'], ['oneTap', '한 번 탭으로 버리기'], ['sound', '효과음'], ['hints', '💡 추천 보기 (연습: 켠 대국은 전적에서 따로)'],
+    ['tileCorners', '패 모서리 숫자 표시'], ['autoHule', '자동 화료'], ['noCall', '울기 안 함 (치·퐁·깡 묻지 않기)'], ['oneTap', '한 번 탭으로 버리기'], ['sound', '효과음'], ['hints', '💡 추천 보기 (연습: 켠 대국은 전적에서 따로)'], ['showShanten', '샹텐 수 보기'], ['showScore', '대기패 점수 미리보기'], ['showDanger', '⚠ 위험패 표시 (연습 · MIAI 모델 필요)'], ['showTsumogiri', '쯔모기리 패 어둡게 표시'],
   ];
   return (
     <div class="dialog-back" onClick={onClose}>
@@ -666,8 +875,9 @@ function Menu({ settings, onSettings, onClose, onHome, opps, names, icons }: {
         <div class="d-title"><span class="how">설정</span></div>
         {rows.map(([k, label]) => (
           <label class="switch-row" key={k}>
-            <span>{label}</span>
-            <input type="checkbox" checked={settings[k]} onChange={() => toggle(k)} />
+            <span>{label}{ranked && (k === 'hints' || k === 'showDanger') ? ' — 랭크전에서는 꺼져 있어요' : ''}</span>
+            <input type="checkbox" checked={settings[k] && !(ranked && (k === 'hints' || k === 'showDanger'))}
+              disabled={ranked && (k === 'hints' || k === 'showDanger')} onChange={() => toggle(k)} />
           </label>
         ))}
         <label class="switch-row">
@@ -684,4 +894,4 @@ function Menu({ settings, onSettings, onClose, onHome, opps, names, icons }: {
     </div>
   );
 }
-const toggleKeys = ['tileCorners', 'autoHule', 'noCall', 'oneTap', 'sound', 'hints'] as const;
+const toggleKeys = ['tileCorners', 'autoHule', 'noCall', 'oneTap', 'sound', 'hints', 'showShanten', 'showTsumogiri', 'showScore', 'showDanger'] as const;

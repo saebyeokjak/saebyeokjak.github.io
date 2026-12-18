@@ -23,6 +23,8 @@ type Reply = Record<string, string> | undefined;
  */
 export class HumanPlayer extends Majiang.Player {
   pending: Pending | null = null;
+  /** 이번 메시지에서 화면에 물어봤는가(실력 평가용) */
+  lastAsk: Pending['kind'] | null = null;
   settings: PlaySettings;
   listener: () => void = () => {};
   private cb: ((r?: Reply) => void) | null = null;
@@ -32,7 +34,13 @@ export class HumanPlayer extends Majiang.Player {
     this.settings = settings;
   }
 
+  action(msg: any, callback?: (r?: Reply) => void) {
+    this.lastAsk = null;
+    super.action(msg, callback);
+  }
+
   private ask(p: Pending) {
+    this.lastAsk = p.kind;
     this.cb = this._callback;
     this.pending = p;
     this.listener();
