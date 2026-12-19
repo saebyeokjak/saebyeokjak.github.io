@@ -115,6 +115,8 @@ function Quiz({ m, answer, onPick, onNext, onLearned }: {
   // 카드 안쪽 폭(화면 − 바깥 여백·카드 여백)에 14~15장이 한 줄로 들어가게
   const w = Math.min(34, (Math.min(window.innerWidth, 520) - 72) / (15.4 + sp._fulou.length * 2.4));
   const res = answer ? judge(m, answer) : null;
+  /** 밸런스가 본 확률 (예전 문제는 표시 안 함) */
+  const pct = (d: string) => m.probs ? <small class="q-pct"> · 밸런스 {Math.round((m.probs[tileOnly(d)] ?? 0) * 100)}%</small> : null;
   const bPick = m.picks.B ? tileOnly(m.picks.B.dapai) : null;
   const mineT = tileOnly(m.mine);
   const cls = (t: string) => {
@@ -149,15 +151,24 @@ function Quiz({ m, answer, onPick, onNext, onLearned }: {
             {res.best ? '정답! 밸런스와 같아요 🎉' : res.correct ? `좋아요! ${res.same.map((b) => STYLE_NAME[b]).join('·')}과 같아요` : '아쉬워요, 세 성향 모두 다른 패를 골랐어요'}
           </div>
           <div class="rv-table">
-            <div class="rv-row mine"><span>내 답</span><b>{label(answer!)}</b></div>
-            <div class="rv-row"><span>그때 나</span><b>{label(m.mine)}</b></div>
+            <div class="rv-row mine"><span>내 답</span><b>{label(answer!)}{pct(answer!)}</b></div>
+            <div class="rv-row"><span>그때 나</span><b>{label(m.mine)}{pct(m.mine)}</b></div>
             {(['A', 'B', 'C'] as const).map((b) => m.picks[b] && (
               <div class={'rv-row bot-' + b} key={b}>
                 <span>{STYLE_NAME[b]}</span>
                 <b>{label(m.picks[b]!.dapai)} <small>{Math.round(m.picks[b]!.prob * 100)}%</small></b>
               </div>
             ))}
-            {m.alts.length > 1 && <div class="rv-row"><span>밸런스 후보</span><em>{m.alts.map((a) => `${a.text} ${Math.round(a.prob * 100)}%`).join(' · ')}</em></div>}
+            {m.probs ? (
+              <div class="q-top">
+                <span class="q-top-title">밸런스 1~3순위</span>
+                {Object.entries(m.probs).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([t, pr], i) => (
+                  <span class={'q-top-item' + (t === tileOnly(answer!) ? ' mine' : '')} key={t}>
+                    <b>{i + 1}</b><Tile p={t} w={22} /><em>{Math.round(pr * 100)}%</em>
+                  </span>
+                ))}
+              </div>
+            ) : m.alts.length > 1 && <div class="rv-row"><span>밸런스 후보</span><em>{m.alts.map((a) => `${a.text} ${Math.round(a.prob * 100)}%`).join(' · ')}</em></div>}
           </div>
           <div class="final-btns">
             <button class="secondary" onClick={onLearned}>익혔어요 (빼기)</button>

@@ -3,7 +3,7 @@
  * 문제마다 그 장면의 손패·도라·자리·순목·리치 상대와 세 성향의 답을 담아 두어, 기록이 지워져도 풀 수 있다.
  */
 import type { HistoryEntry } from './engine/session.ts';
-import { boardAt, myWind, type Bot, type ReviewData } from './review.ts';
+import { boardAt, botsIn, myWind, type Bot, type ReviewData } from './review.ts';
 
 export interface Mistake {
   id: string;
@@ -23,6 +23,8 @@ export interface Mistake {
   picks: Partial<Record<Bot, { dapai: string; prob: number }>>;
   /** 밸런스가 본 상위 후보 */
   alts: { text: string; prob: number }[];
+  /** 밸런스가 본 패별 확률(패만, 리치 여부 합침). 예전 문제에는 없다 */
+  probs?: Record<string, number>;
   added: number;
   tries: number;
   right: number;
@@ -59,7 +61,9 @@ export function collectMistakes(paipu: any, data: ReviewData, entry: HistoryEntr
       const d = p.bots[b]?.reply?.dapai;
       return !d || tileOnly(d) !== mine;
     });
-    if (!allDiffer && B.prob < 0.55) continue;
+    // 밸런스만 분석했으면: 밸런스가 확신했거나(55%↑) 내 수를 거의 안 두는 수(10%↓)로 봤을 때만
+    const onlyB = !botsIn(data).includes('A') && !botsIn(data).includes('C');
+    if (onlyB ? B.prob < 0.55 && (B.myProb ?? 1) > 0.1 : !allDiffer && B.prob < 0.55) continue;
 
     const board = boardAt(paipu, p.k, p.i);
     const me = myWind(paipu, p.k);
@@ -85,6 +89,7 @@ export function collectMistakes(paipu: any, data: ReviewData, entry: HistoryEntr
       mine: p.mine.dapai,
       picks,
       alts: B.alts,
+      probs: B.cands ? tileProbs(B.cands) : undefined,
       added: Date.now(),
       tries: 0,
       right: 0,
@@ -93,12 +98,37 @@ export function collectMistakes(paipu: any, data: ReviewData, entry: HistoryEntr
   return out;
 }
 
+/** 후보 → 패별 확률(타패만) */
+function tileProbs(cands: { reply: Record<string, string> | undefined; prob: number }[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const c of cands) {
+    const d = c.reply?.dapai;
+    if (!d) continue;
+    const t = tileOnly(d);
+    out[t] = (out[t] ?? 0) + c.prob;
+  }
+  return out;
+}
+
 /** 노트에 더한다(같은 장면은 한 번만). 새로 들어간 수를 돌려준다 */
 export function addMistakes(list: Mistake[]): number {
   const cur = loadMistakes();
-  const have = new Set(cur.map((m) => m.id));
-  const fresh = list.filter((m) => !have.has(m.id));
-  if (!fresh.length) return 0;
+  const byId = new Map(cur.map((m) => [m.id, m]));
+  let filled = false;
+  for (const m of list) {
+    const old = byId.get(m.id);
+    if (old && !old.probs && m.probs) {
+      old.probs = m.probs;
+      filled = true;
+    }
+    // 나중에 공격·수비를 더 분석했으면 그 답도 채운다
+    if (old) for (const b of ['A', 'B', 'C'] as Bot[]) if (!old.picks[b] && m.picks[b]) { old.picks[b] = m.picks[b]; filled = true; }
+  }
+  const fresh = list.filter((m) => !byId.has(m.id));
+  if (!fresh.length) {
+    if (filled) saveMistakes(cur);
+    return 0;
+  }
   let all = [...cur, ...fresh];
   if (all.length > MAX) {
     // 많이 맞힌 것부터 덜어 낸다

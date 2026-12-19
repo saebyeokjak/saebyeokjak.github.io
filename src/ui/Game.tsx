@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'preact
 import Majiang from '@kobalab/majiang-core';
 import { browserStorage, loadHistory, type GameSession } from '../engine/session.ts';
 import { ProfileScreen } from './Profile.tsx';
+import { TopMistakes } from './TopMistakes.tsx';
+import type { HistoryEntry } from '../engine/session.ts';
 import type { Pending } from '../engine/human.ts';
 import { windName, yakuName, pingjuName, handLimitName } from '../engine/rules.ts';
 import { Tile, parseMianzi, handTiles, doraState, doraFromIndicator } from './tiles.tsx';
@@ -70,9 +72,11 @@ interface Props {
   onFinalChoice: (c: 'next' | 'home') => void;
   /** 연습: 마지막으로 직접 버린 패 직전으로 되돌린다 */
   onUndo: () => void;
+  /** 결과 창의 결정적 실수에서 그 장면 복기로 */
+  onReviewScene: (entry: HistoryEntry, scene: { k: number; i: number }) => void;
 }
 
-export function GameScreen({ session, settings, onSettings, onHome, onFinalChoice, onUndo }: Props) {
+export function GameScreen({ session, settings, onSettings, onHome, onFinalChoice, onUndo, onReviewScene }: Props) {
   const [, force] = useReducer((x: number) => x + 1, 0);
   useEffect(() => {
     let raf = 0;
@@ -201,6 +205,8 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
       )}
       {pending?.kind === 'jieju' && (
         <FinalDialog paipu={pending.paipu} names={names} icons={icons} opps={opps} rankChange={session.rankChange} achv={session.newAchievements}
+          entry={session.entry}
+          onScene={(sc) => { if (!session.entry) return; onReviewScene(session.entry, sc); onFinalChoice('home'); human.respond(); }}
           onNext={() => { onFinalChoice('next'); human.respond(); }}
           onHome={() => { onFinalChoice('home'); human.respond(); }} />
       )}
@@ -675,6 +681,28 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hi
   }
   const callable = (p: string) => callParts.has(p[0] + (p[1] === '0' ? '5' : p[1]));
 
+  // 추천을 보는 중이면 버튼마다 MIAI 확률을 붙인다 (예: 퐁 70% · 패스 30%)
+  const btnPct = (label: string): number | null => {
+    const all = hint?.all;
+    if (!all) return null;
+    const pc = pending?.kind === 'call' ? pending : null;
+    const hit = (r: Record<string, string> | undefined) => {
+      const empty = !r || !Object.keys(r).length;
+      switch (label) {
+        case '론': case '쯔모': return !!r?.hule;
+        case '리치': return !!r?.dapai?.includes('*');
+        case '치': return !!r?.fulou && !!pc?.chi.includes(r.fulou);
+        case '퐁': return !!r?.fulou && !!pc?.peng.includes(r.fulou);
+        case '깡': return !!r?.gang || (!!r?.fulou && !!pc?.gang.includes(r.fulou));
+        case '구종구패': return !!r?.daopai;
+        case '패스': return empty;
+      }
+      return false;
+    };
+    if (!['론', '쯔모', '리치', '치', '퐁', '깡', '구종구패', '패스'].includes(label)) return null;
+    return Math.round(all.filter((c) => hit(c.reply)).reduce((a, c) => a + c.prob, 0) * 100);
+  };
+
   const myMelds: string[] = sp._fulou;
   const hintText = riichi ? '리치할 때 버릴 패를 고르세요'
     : canDiscard && !settings.oneTap && selected ? '한 번 더 누르면 버립니다' : '';
@@ -742,7 +770,9 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hi
           </div>
         ) : (
           buttons.map((b) => (
-            <button key={b.label} class={'act ' + b.cls + (hintBtn === b.label ? ' recommend' : '')} onClick={b.act}>{b.label}</button>
+            <button key={b.label} class={'act ' + b.cls + (hintBtn === b.label ? ' recommend' : '')} onClick={b.act}>
+              {b.label}{btnPct(b.label) != null && <small class="act-pct">{btnPct(b.label)}%</small>}
+            </button>
           ))
         )}
       </div>
@@ -922,9 +952,10 @@ function LevelTag({ o, reveal }: { o: Opponent; reveal: boolean }) {
   return <b class={'lv-tag ' + (t === '?' ? '' : o.level)}>{t}</b>;
 }
 
-function FinalDialog({ paipu, names, icons, opps, rankChange, achv, onNext, onHome }: {
+function FinalDialog({ paipu, names, icons, opps, rankChange, achv, onNext, onHome, entry, onScene }: {
   paipu: any; names: string[]; icons: string[]; opps: (Opponent | null)[]; rankChange: any;
   achv: { icon: string; name: string }[]; onNext: () => void; onHome: () => void;
+  entry: HistoryEntry | null; onScene: (scene: { k: number; i: number }) => void;
 }) {
   const order = [0, 1, 2, 3].sort((a, b) => paipu.rank[a] - paipu.rank[b]);
   return (
@@ -961,6 +992,7 @@ function FinalDialog({ paipu, names, icons, opps, rankChange, achv, onNext, onHo
             </span>
           </div>
         )}
+        {entry && <TopMistakes entry={entry} paipu={paipu} onOpen={onScene} compact />}
         <div class="final-btns">
           <button class="secondary" onClick={onHome}>홈으로</button>
           <button class="primary" onClick={onNext}>{rankChange ? '다음 랭크전 ▶' : '다음 판 ▶'}</button>

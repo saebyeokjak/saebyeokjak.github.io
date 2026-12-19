@@ -1,4 +1,5 @@
 import Majiang from '@kobalab/majiang-core';
+import { mergeCands, topOf, type Cand } from '../cands.ts';
 import AI from '@kobalab/majiang-ai';
 import { makeRule, type GameLength } from './rules.ts';
 import { HumanPlayer, type PlaySettings } from './human.ts';
@@ -142,23 +143,7 @@ const REPLY_FN: Record<string, string> = {
 };
 
 /** 추천 후보 한 줄: 응답과 MIAI 확률 */
-export interface HintCand {
-  reply: Record<string, string> | undefined;
-  prob: number;
-}
-
-/** 같은 수(쯔모기리·손에서 같은 패)를 합치고 확률 높은 순으로 3개까지 (1% 미만은 뺀다) */
-function topCands(list: HintCand[]): HintCand[] {
-  const key = (r: HintCand['reply']) => JSON.stringify(r?.dapai ? { dapai: r.dapai.replace('_', '') } : r ?? {});
-  const merged = new Map<string, HintCand>();
-  for (const c of list) {
-    const k = key(c.reply);
-    const m = merged.get(k);
-    if (m) m.prob += c.prob;
-    else merged.set(k, { reply: c.reply, prob: c.prob });
-  }
-  return [...merged.values()].sort((a, b) => b.prob - a.prob).filter((c, i) => i === 0 || c.prob >= 0.01).slice(0, 3);
-}
+export type HintCand = Cand;
 
 /**
  * 엔진과 각 자리 사이에 끼어 응답을 기록하고, 이어하기 때는 기록을 그대로 돌려준다.
@@ -250,7 +235,10 @@ export class GameSession {
   newAchievements: { icon: string; name: string }[] = [];
   /** 추천(연습용): 내 자리를 같이 보는 AI 와 그 AI 의 이번 수 */
   advisor: MiaiPlayer | null = null;
-  hint: { reply: Record<string, string> | undefined; source: 'miai' | 'kobalab'; top?: HintCand[] } | null = null;
+  /** top: 1~3순위, all: 합친 전체 후보(버튼별 확률용) */
+  hint: { reply: Record<string, string> | undefined; source: 'miai' | 'kobalab'; top?: HintCand[]; all?: HintCand[] } | null = null;
+  /** 대국이 끝나 전적에 남긴 항목 (결과 창에서 바로 분석할 때 쓴다) */
+  entry: HistoryEntry | null = null;
   /** 위험패 표시(연습): 내 차례에 패마다 방총 확률 */
   danger: Map<string, number> | null = null;
   private hintSeq = 0;
@@ -390,8 +378,8 @@ export class GameSession {
         // 남의 패에 대해 아무것도 안 하는 게 추천이면 '패스' 를 보여 준다
         if (!msg.dapai && !msg.gang) return;
       }
-      const top = adv.lastSource === 'miai' && adv.lastCands ? topCands(adv.lastCands) : undefined;
-      this.hint = { reply, source: adv.lastSource, top };
+      const all = adv.lastSource === 'miai' && adv.lastCands ? mergeCands(adv.lastCands) : undefined;
+      this.hint = { reply, source: adv.lastSource, top: all && topOf(all), all };
       if (showHint) this.markPractice();
       this.emit();
     });
@@ -516,6 +504,7 @@ export class GameSession {
       eval: this.data.eval,
     };
     Object.assign(entry, this.beforeRecord(entry) ?? {});
+    this.entry = entry;
     hist.push(entry);
     this.storage.set(HISTORY_KEY, JSON.stringify(hist.slice(-1000)));
   }

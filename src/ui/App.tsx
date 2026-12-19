@@ -26,6 +26,8 @@ preloadTiles();
 export function App() {
   const [settings, setSettingsState] = useState<AppSettings>(loadSettings);
   const [session, setSession] = useState<GameSession | null>(null);
+  /** 복기를 특정 장면부터 열 때 */
+  const [reviewStart, setReviewStart] = useState<{ k: number; i: number } | null>(null);
   /** 무를 때마다 대국 화면을 새로 그린다 */
   const [undoCount, setUndoCount] = useState(0);
   const [save, setSave] = useState<SaveData | null>(() => loadSave(browserStorage));
@@ -171,6 +173,11 @@ export function App() {
           settings={settings}
           onSettings={setSettings}
           onHome={goHome}
+          onReviewScene={(entry, scene) => {
+            setReviewEntry(entry);
+            setReviewStart(scene);
+            setView('review');
+          }}
           onUndo={() => {
             const d = session.undoData();
             if (!d) return;
@@ -184,7 +191,7 @@ export function App() {
       ) : view === 'mistakes' ? (
         <MistakesScreen history={history} onBack={() => setView('profile')} />
       ) : view === 'review' && reviewEntry ? (
-        <ReviewScreen entry={reviewEntry} onBack={() => setView('profile')} />
+        <ReviewScreen entry={reviewEntry} start={reviewStart} onBack={() => setView('profile')} />
       ) : view === 'profile' ? (
         <ProfileScreen history={history} rank={rank} onBack={() => setView('home')}
           onStartRank={(i) => setRank(newRank(i))}
@@ -201,7 +208,7 @@ export function App() {
             setRank(newRank(i));
             setSave(loadSave(browserStorage));
           }}
-          onReview={(h) => { setReviewEntry(h); setView('review'); }}
+          onReview={(h, scene) => { setReviewEntry(h); setReviewStart(scene ?? null); setView('review'); }}
           onMistakes={() => setView('mistakes')} />
       ) : (
         <Home

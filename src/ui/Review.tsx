@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { HistoryEntry } from '../engine/session.ts';
 import { miaiHost, modelCached, MODEL_MB } from '../ai/miai-host.ts';
-import { agreement, boardAt, describe, myWind, BOTS, type Bot, type ReviewData } from '../review.ts';
+import { agreement, boardAt, botsIn, describe, myWind, topPicks, BOTS, type Bot, type ReviewData } from '../review.ts';
 import { cachedReview, runReview } from '../review-runner.ts';
 import { sameDecision } from '../engine/stats.ts';
 import { STYLE_NAME } from '../diagnosis.ts';
@@ -15,7 +15,7 @@ import { MortalReview } from './MortalReview.tsx';
 
 type Phase = 'loading' | 'need' | 'analyzing' | 'ready' | 'error';
 
-export function ReviewScreen({ entry, onBack }: { entry: HistoryEntry; onBack: () => void }) {
+export function ReviewScreen({ entry, onBack, start }: { entry: HistoryEntry; onBack: () => void; /** 처음 보여 줄 장면 */ start?: { k: number; i: number } | null }) {
   const [phase, setPhase] = useState<Phase>('loading');
   const [error, setError] = useState('');
   const [progress, setProgress] = useState(0);
@@ -25,10 +25,13 @@ export function ReviewScreen({ entry, onBack }: { entry: HistoryEntry; onBack: (
   const [pos, setPos] = useState(0);
   const [mortal, setMortal] = useState(false);
 
-  const analyze = async (p: any) => {
+  const [want, setWant] = useState<Bot[]>(BOTS);
+  const analyze = async (p: any, bots: Bot[] = BOTS) => {
+    setWant(bots);
+    setProgress(0);
     setPhase('analyzing');
     try {
-      setData(await runReview(entry, p, setProgress));
+      setData(await runReview(entry, p, setProgress, bots));
       setPhase('ready');
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -49,7 +52,8 @@ export function ReviewScreen({ entry, onBack }: { entry: HistoryEntry; onBack: (
         setData(got.data);
         setPhase('ready');
       } else if (miaiHost.state.status === 'ready' || (await modelCached())) {
-        analyze(got.paipu);
+        // 처음은 밸런스만 빠르게: 공격·수비는 화면에서 더할 수 있다
+        analyze(got.paipu, ['B']);
       } else {
         setPhase('need');
       }
@@ -60,7 +64,21 @@ export function ReviewScreen({ entry, onBack }: { entry: HistoryEntry; onBack: (
     if (!data) return [];
     return onlyDiff ? data.points.filter((p) => BOTS.some((b) => p.bots[b] && !sameDecision(p.bots[b]!.reply, p.mine))) : data.points;
   }, [data, onlyDiff]);
+  // 결정적 실수 등에서 장면을 골라 들어왔으면 그 장면부터
+  const [jumped, setJumped] = useState(false);
+  useEffect(() => {
+    if (!data || !start || jumped) return;
+    setJumped(true);
+    const at = (l: typeof list) => l.findIndex((p) => p.k === start.k && p.i === start.i);
+    const i = at(list);
+    if (i >= 0) setPos(i);
+    else {
+      setOnlyDiff(false);
+      setPos(Math.max(0, data.points.findIndex((p) => p.k === start.k && p.i === start.i)));
+    }
+  }, [data, list]);
   const cur = list[Math.min(pos, Math.max(0, list.length - 1))];
+  const analyzed = data ? botsIn(data) : BOTS;
   const ag = useMemo(() => (data ? agreement(data) : null), [data]);
 
   return (
@@ -78,12 +96,12 @@ export function ReviewScreen({ entry, onBack }: { entry: HistoryEntry; onBack: (
       {phase === 'need' && (
         <div class="rv-msg">
           <p class="note">복기는 MIAI(공격·밸런스·수비)가 같은 장면에서 무엇을 뒀을지 계산해요. 모델(약 {MODEL_MB}MB)을 한 번 받아야 해요.</p>
-          <button class="big primary" onClick={() => analyze(paipu)}>내려받고 분석하기</button>
+          <button class="big primary" onClick={() => analyze(paipu, ['B'])}>내려받고 분석하기</button>
         </div>
       )}
       {phase === 'analyzing' && (
         <div class="rv-msg">
-          <p class="note">MIAI 세 가지 성향으로 분석하는 중… (처음 한 번만)</p>
+          <p class="note">{want.length === 1 ? 'MIAI 밸런스로 빠르게 분석하는 중…' : 'MIAI 공격·수비로 더 분석하는 중…'} (처음 한 번만)</p>
           <div class="bar"><div style={{ width: progress * 100 + '%' }} /></div>
         </div>
       )}
@@ -91,18 +109,21 @@ export function ReviewScreen({ entry, onBack }: { entry: HistoryEntry; onBack: (
       {phase === 'ready' && data && ag && (
         <>
           <div class="rv-summary">
-            {BOTS.map((b) => (
+            {analyzed.map((b) => (
               <span key={b} class={'rv-chip bot-' + b}>
                 {STYLE_NAME[b]} {ag[b].n ? Math.round((ag[b].agree / ag[b].n) * 100) : 0}% 일치
               </span>
             ))}
+            {analyzed.length < BOTS.length && (
+              <button class="rv-chip more" onClick={() => analyze(paipu, BOTS)}>+ 공격·수비도 분석</button>
+            )}
           </div>
           <div class="seg rv-filter">
             <button class={onlyDiff ? 'on' : ''} onClick={() => { setOnlyDiff(true); setPos(0); }}>다른 수만</button>
             <button class={!onlyDiff ? 'on' : ''} onClick={() => { setOnlyDiff(false); setPos(0); }}>전부 ({data.points.length})</button>
           </div>
           {!cur ? (
-            <p class="note rv-msg">세 성향 모두와 같은 수를 뒀어요. 👏</p>
+            <p class="note rv-msg">{analyzed.length === 1 ? '밸런스와 모두 같은 수를 뒀어요. 👏' : '세 성향 모두와 같은 수를 뒀어요. 👏'}</p>
           ) : (
             <Moment paipu={paipu} entry={entry} p={cur} />
           )}
@@ -176,7 +197,8 @@ function Moment({ paipu, entry, p }: { paipu: any; entry: HistoryEntry; p: Revie
         )}
       </div>
       <div class="rv-table">
-        <div class="rv-row mine"><span>나</span><b>{describe(p.mine)}</b><em /></div>
+        <div class="rv-row mine"><span>나</span><b>{describe(p.mine)}</b>
+          <em>{p.bots.B?.myProb != null ? `밸런스가 본 내 수: ${Math.round(p.bots.B.myProb * 100)}%` : ''}</em></div>
         {BOTS.map((b: Bot) => {
           const pick = p.bots[b];
           if (!pick) return null;
@@ -185,7 +207,10 @@ function Moment({ paipu, entry, p }: { paipu: any; entry: HistoryEntry; p: Revie
             <div class={'rv-row bot-' + b + (same ? ' same' : '')} key={b}>
               <span>{STYLE_NAME[b]}</span>
               <b>{describe(pick.reply)} {same ? '✓' : ''}</b>
-              <em>{pick.alts.map((a) => `${a.text} ${Math.round(a.prob * 100)}%`).join(' · ')}</em>
+              <em>{topPicks(pick)
+                ? topPicks(pick)!.map((c, i) => `${i + 1}. ${describe(c.reply)} ${Math.round(c.prob * 100)}%`).join(' · ')
+                : pick.alts.map((a) => `${a.text} ${Math.round(a.prob * 100)}%`).join(' · ')}
+                {pick.myProb != null && !same ? ` · 내 수 ${Math.round(pick.myProb * 100)}%` : ''}</em>
             </div>
           );
         })}

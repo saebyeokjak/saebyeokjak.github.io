@@ -11,6 +11,7 @@ import { ACHIEVEMENTS, loadAchv, loadWins } from '../achievements.ts';
 import { ShoupaiView } from './Game.tsx';
 import { MortalReview } from './MortalReview.tsx';
 import { BackupCard } from './BackupCard.tsx';
+import { TopMistakes } from './TopMistakes.tsx';
 import { loadMistakes } from '../mistakes.ts';
 
 export function ProfileScreen({ history, rank, onBack, onStartRank, onReview, onReset, rankedInProgress = false, onMistakes, onResetRank, inGame = false }: {
@@ -20,7 +21,7 @@ export function ProfileScreen({ history, rank, onBack, onStartRank, onReview, on
   history: HistoryEntry[];
   rank: RankState;
   onBack: () => void;
-  onReview?: (h: HistoryEntry) => void;
+  onReview?: (h: HistoryEntry, scene?: { k: number; i: number }) => void;
   /** 프로필 초기화 */
   onReset?: () => Promise<void>;
   /** 진행 중인 랭크전이 있으면 초기화 때 같이 사라진다고 알려 준다 */
@@ -38,6 +39,7 @@ export function ProfileScreen({ history, rank, onBack, onStartRank, onReview, on
   const [allWins, setAllWins] = useState(false);
   const [resetStep, setResetStep] = useState<0 | 1 | 2>(0);
   const [mortal, setMortal] = useState<HistoryEntry | null>(null);
+  const [topOf, setTopOf] = useState<HistoryEntry | null>(null);
 
   const pick = (i: number) => {
     if (fresh) onStartRank?.(i);
@@ -159,8 +161,16 @@ export function ProfileScreen({ history, rank, onBack, onStartRank, onReview, on
         {wins.length > 4 && <button class="link-btn" onClick={() => setAllWins(!allWins)}>{allWins ? '접기' : `더 보기 (${wins.length})`}</button>}
       </section>
 
-      <StatsBody history={history} onReview={inGame ? undefined : onReview} onMortal={setMortal} />
+      <StatsBody history={history} onReview={inGame ? undefined : onReview} onMortal={setMortal} onTop={inGame ? undefined : setTopOf} />
       {mortal && <MortalReview entry={mortal} onClose={() => setMortal(null)} />}
+      {topOf && (
+        <div class="dialog-back" onClick={() => setTopOf(null)}>
+          <div class="dialog top-dialog" onClick={(e) => e.stopPropagation()}>
+            <TopMistakes entry={topOf} onOpen={(sc) => { const h = topOf; setTopOf(null); onReview?.(h, sc); }} />
+            <button class="secondary" onClick={() => setTopOf(null)}>닫기</button>
+          </div>
+        </div>
+      )}
 
       {!inGame && <BackupCard />}
 

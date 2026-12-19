@@ -29,7 +29,7 @@ function topLevel(h: HistoryEntry): Level | null {
 }
 
 /** 성적 부분(프로필 화면 안에 들어간다) */
-export function StatsBody({ history, onReview, onMortal }: { history: HistoryEntry[]; onReview?: (h: HistoryEntry) => void; onMortal?: (h: HistoryEntry) => void }) {
+export function StatsBody({ history, onReview, onMortal, onTop }: { history: HistoryEntry[]; onReview?: (h: HistoryEntry) => void; onMortal?: (h: HistoryEntry) => void; onTop?: (h: HistoryEntry) => void }) {
   const games = history.filter((h) => !h.practice);
   const practiceN = history.length - games.length;
   const n = games.length;
@@ -178,6 +178,7 @@ export function StatsBody({ history, onReview, onMortal }: { history: HistoryEnt
             <span class="opps-mini">
               {h.hasPaipu && onReview
                 ? <>
+                    {onTop && <button class="rv-btn top" onClick={() => onTop(h)}>실수 TOP3</button>}
                     <button class="rv-btn" onClick={() => onReview(h)}>복기</button>
                     {onMortal && <button class="rv-btn mortal" onClick={() => onMortal(h)}>Mortal</button>}
                   </>

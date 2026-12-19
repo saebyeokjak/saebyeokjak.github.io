@@ -8,12 +8,22 @@ import type { GameLength } from './engine/rules.ts';
 import { makeRule } from './engine/rules.ts';
 import { sameDecision } from './engine/stats.ts';
 import { tileLabel } from './tile-names.ts';
+import { windName } from './engine/rules.ts';
+import { mergeCands, probOf, topOf, type Cand } from './cands.ts';
 
 type Reply = Record<string, string> | undefined;
 export type Bot = 'A' | 'B' | 'C';
 export const BOTS: Bot[] = ['A', 'B', 'C'];
 
-export interface BotPick { reply: Reply; prob: number; alts: { text: string; prob: number }[] }
+export interface BotPick {
+  reply: Reply;
+  prob: number;
+  alts: { text: string; prob: number }[];
+  /** 둘 수 있는 후보(합친 것, 확률 순). 예전 분석에는 없다 */
+  cands?: Cand[];
+  /** 내가 실제로 둔 수를 이 성향이 본 확률 */
+  myProb?: number;
+}
 
 export interface DecisionPoint {
   /** 몇 번째 국, 그 국의 몇 번째 기록 뒤 */
@@ -27,7 +37,12 @@ export interface DecisionPoint {
 export interface ReviewData {
   v: 1;
   points: DecisionPoint[];
+  /** 분석한 성향 (없으면 셋 다) */
+  bots?: Bot[];
 }
+
+/** 이 분석에 들어 있는 성향 */
+export const botsIn = (d: ReviewData): Bot[] => d.bots ?? BOTS;
 
 /** 내 자리(플레이어 0)의 그 국 바람 */
 export const myWind = (paipu: any, k: number) => (((0 - paipu.qijia - paipu.log[k][0].qipai.jushu) % 4) + 8) % 4;
@@ -86,12 +101,19 @@ function myAction(kyoku: any[], i: number, myL: number, kind: 'turn' | 'claim'):
   return undefined;
 }
 
-/** 복기 분석. onProgress(0~1) */
-export async function analyzeGame(paipu: any, length: GameLength, backend: MiaiBackend, onProgress?: (x: number) => void): Promise<ReviewData> {
-  const total = paipu.log.reduce((a: number, k: any[]) => a + k.length, 0) * BOTS.length;
+/**
+ * 복기 분석. onProgress(0~1)
+ * bots: 분석할 성향(밸런스만 하면 세 배 빠르다). base: 이미 분석한 결과에 이어 붙일 때
+ */
+export async function analyzeGame(paipu: any, length: GameLength, backend: MiaiBackend, onProgress?: (x: number) => void,
+  opts: { bots?: Bot[]; base?: ReviewData } = {}): Promise<ReviewData> {
+  const run = opts.bots ?? BOTS;
+  const total = paipu.log.reduce((a: number, k: any[]) => a + k.length, 0) * run.length;
   let done = 0;
   const points = new Map<string, DecisionPoint>();
-  for (const bot of BOTS) {
+  for (const p of opts.base?.points ?? []) points.set(p.k + ':' + p.i, JSON.parse(JSON.stringify(p)));
+  const have = opts.base ? botsIn(opts.base) : [];
+  for (const bot of run) {
     const pl = new MiaiPlayer(backend, { bot, mistake: 0, habit: 'none', power: 2, eastOnly: length === 'tonpu' });
     const send = (msg: any, needReply: boolean) => new Promise<Reply>((resolve) => {
       if (!needReply) {
@@ -118,10 +140,13 @@ export async function analyzeGame(paipu: any, length: GameLength, backend: MiaiB
             const key = k + ':' + i;
             const pt = points.get(key) ?? { k, i, kind: pl.lastKind, mine: myAction(kyoku, i, myL, pl.lastKind), bots: {} };
             const top = pl.lastResult?.top_k ?? [];
+            const cands = pl.lastCands ? mergeCands(pl.lastCands).filter((c, ci) => ci < 8 && (ci === 0 || c.prob >= 0.005)) : undefined;
             pt.bots[bot] = {
               reply,
               prob: top[0]?.prob ?? 0,
               alts: top.slice(0, 3).map((c) => ({ text: describeMjai(c.mjai), prob: c.prob })),
+              cands,
+              myProb: cands ? probOf(cands, pt.mine) : undefined,
             };
             points.set(key, pt);
           }
@@ -134,11 +159,47 @@ export async function analyzeGame(paipu: any, length: GameLength, backend: MiaiB
     }
   }
   onProgress?.(1);
+  const bots = BOTS.filter((b) => have.includes(b) || run.includes(b));
   const list = [...points.values()]
     // 리치 후 자동 쯔모기리처럼 사실상 고를 게 없던 순간은 뺀다
-    .filter((p) => !(p.kind === 'turn' && BOTS.every((b) => sameDecision(p.bots[b]?.reply, p.mine)) && p.mine?.dapai?.includes('_') && isRiichiAt(paipu, p)))
+    .filter((p) => !(p.kind === 'turn' && bots.every((b) => sameDecision(p.bots[b]?.reply, p.mine)) && p.mine?.dapai?.includes('_') && isRiichiAt(paipu, p)))
     .sort((a, b) => a.k - b.k || a.i - b.i);
-  return { v: 1, points: list };
+  return bots.length === BOTS.length ? { v: 1, points: list } : { v: 1, points: list, bots };
+}
+
+/** 이 성향이 본 1~3순위 (예전 분석이면 없음) */
+export const topPicks = (pick: BotPick | undefined) => (pick?.cands ? topOf(pick.cands) : null);
+
+/** 장면 위치: "동 2국 · 7순째" */
+export function sceneLabel(paipu: any, k: number, i: number): string {
+  const q = paipu.log[k][0].qipai;
+  const me = myWind(paipu, k);
+  let jun = 1;
+  for (let j = 1; j < i; j++) if (paipu.log[k][j].dapai?.l === me) jun++;
+  return `${windName(q.zhuangfeng)} ${q.jushu + 1}국${q.changbang ? ' ' + q.changbang + '본장' : ''} · ${jun}순째`;
+}
+
+export interface KeyMistake {
+  p: DecisionPoint;
+  /** 밸런스 1순위 확률 − 내 수 확률 */
+  loss: number;
+  best: number;
+  mine: number;
+}
+
+/** 결정적 실수: 밸런스가 본 1순위와 내 수의 확률 차이가 큰 장면 n 개 */
+export function keyMistakes(data: ReviewData, n = 3): KeyMistake[] {
+  const out: KeyMistake[] = [];
+  for (const p of data.points) {
+    const B = p.bots.B;
+    if (!B || sameDecision(B.reply, p.mine)) continue;
+    const best = B.cands?.[0]?.prob ?? B.prob;
+    const mine = B.myProb ?? 0;
+    const loss = best - mine;
+    if (loss < 0.2) continue;
+    out.push({ p, loss, best, mine });
+  }
+  return out.sort((a, b) => b.loss - a.loss).slice(0, n);
 }
 
 function isRiichiAt(paipu: any, p: DecisionPoint): boolean {
@@ -166,10 +227,10 @@ export function boardAt(paipu: any, k: number, i: number): any {
 }
 
 /** 복기에서 AI 와 얼마나 같았는지 (기풍진단에 누적) */
-export function agreement(data: ReviewData) {
+export function agreement(data: ReviewData, only?: Bot[]) {
   const r: Record<Bot, { n: number; agree: number }> = { A: { n: 0, agree: 0 }, B: { n: 0, agree: 0 }, C: { n: 0, agree: 0 } };
   for (const p of data.points) {
-    for (const b of BOTS) {
+    for (const b of only ?? BOTS) {
       const pick = p.bots[b];
       if (!pick) continue;
       r[b].n++;
