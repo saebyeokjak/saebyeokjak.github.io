@@ -125,6 +125,8 @@ export class MiaiPlayer {
   /** 마지막 결정의 종류와 MIAI 원래 결과(복기용) */
   lastKind: 'turn' | 'claim' | null = null;
   lastResult: StepResult | null = null;
+  /** 마지막 결정의 MIAI 후보(둘 수 있는 것만, 확률 순). 실수·버릇을 넣기 전 원래 순위 */
+  lastCands: { reply: Reply | undefined; prob: number }[] | null = null;
   /** 점검용: MIAI 후보를 하나도 못 쓸 때 */
   onFallback?: (info: unknown) => void;
 
@@ -146,6 +148,7 @@ export class MiaiPlayer {
     const decide = cb ? this.needDecision(msg) : null;
     this.lastDecided = !!decide;
     this.lastKind = decide;
+    this.lastCands = null;
 
     let backupReply: Reply;
     this.backup.action(msg, cb ? (r?: Reply) => { backupReply = r; } : undefined);
@@ -362,6 +365,7 @@ export class MiaiPlayer {
       .map((c) => ({ c, reply: this.convert(c.mjai!, kind) }))
       .filter((x) => x.reply !== null);
     if (!cands.length) return null;
+    this.lastCands = cands.map((x) => ({ reply: x.reply ?? undefined, prob: x.c.prob }));
     let pick = cands[0];
 
     // 중급: 일정 확률로 차선수. 화료는 놓치지 않는다.

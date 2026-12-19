@@ -131,6 +131,11 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
   const opps: (Opponent | null)[] = [null, ...session.config.opponents];
   const reveal = settings.revealRandom;
   const pending = human.pending;
+  const undoable = settings.undoButton && session.canUndo;
+  const tryUndo = () => {
+    if (!session.data.practice && !confirm('한 수 무를까요?\n무르기를 쓰면 이 대국은 연습 대국으로 기록돼요(업적·기풍진단 등에서 빠져요).')) return;
+    onUndo();
+  };
 
   // ---- 크기 계산 ----
   const { w, h, portrait } = layout;
@@ -162,11 +167,8 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
         claim={pending?.kind === 'call' && (pending.chi.length + pending.peng.length + pending.gang.length) > 0} />
 
       <button class="menu-btn" onClick={() => setMenu(true)} aria-label="메뉴">☰</button>
-      {settings.undoButton && session.canUndo && !pending?.kind.match(/^(hule|pingju|jieju)$/) && (
-        <button class="undo-btn" aria-label="무르기" onClick={() => {
-          if (!session.data.practice && !confirm('한 수 무를까요?\n무르기를 쓰면 이 대국은 연습 대국으로 기록돼요(업적·기풍진단 등에서 빠져요).')) return;
-          onUndo();
-        }}>↶ 무르기</button>
+      {undoable && !pending?.kind.match(/^(hule|pingju|jieju)$/) && (
+        <button class="undo-btn" aria-label="무르기" onClick={tryUndo}>↶ 무르기</button>
       )}
 
       <Controls
@@ -179,7 +181,11 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
         settings={settings}
         model={model}
         me={me}
-        hint={settings.hints ? session.hint : null}
+        hint={session.config.ranked ? null : session.hint}
+        hintsAlways={settings.hints && !session.config.ranked}
+        canPeek={!!session.advisor && !session.config.ranked}
+        practice={!!session.data.practice}
+        onPeek={() => session.peekHint()}
         danger={settings.showDanger ? session.danger : null}
         onFocus={setFocus}
       />
@@ -188,10 +194,10 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
         <HuleBanner hule={pending.hule} model={model} names={names} icons={icons} me={me} />
       )}
       {pending?.kind === 'hule' && huleShown === pending.hule && (
-        <HuleDialog hule={pending.hule} model={model} names={names} me={me} onOk={() => human.respond()} />
+        <HuleDialog hule={pending.hule} model={model} names={names} me={me} onOk={() => human.respond()} onUndo={undoable ? tryUndo : undefined} />
       )}
       {pending?.kind === 'pingju' && (
-        <PingjuDialog pingju={pending.pingju} model={model} names={names} onOk={() => human.respond()} />
+        <PingjuDialog pingju={pending.pingju} model={model} names={names} onOk={() => human.respond()} onUndo={undoable ? tryUndo : undefined} />
       )}
       {pending?.kind === 'jieju' && (
         <FinalDialog paipu={pending.paipu} names={names} icons={icons} opps={opps} rankChange={session.rankChange} achv={session.newAchievements}
@@ -389,13 +395,24 @@ function Meld({ m, w, focus }: { m: string; w: number; focus?: string | null }) 
 
 // ------------------------------------------------------------------ 손패와 버튼
 
-function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hint, onFocus, danger }: {
+function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hint: hintRaw, hintsAlways, canPeek, practice, onPeek, onFocus, danger }: {
   pending: Pending | null; human: any; hw: number; meldW: number; portrait: boolean;
   settings: AppSettings; model: any; me: number;
-  hint: GameSession['hint']; onFocus: (p: string | null) => void;
+  /** 계산해 둔 추천(랭크전이면 null). 늘 보기거나 💡 버튼을 눌렀을 때만 보여 준다 */
+  hint: GameSession['hint'];
+  hintsAlways: boolean;
+  /** 💡 버튼을 보여 줄까(추천 AI 가 있고 랭크전이 아님) */
+  canPeek: boolean;
+  /** 이미 연습 대국이면 확인 없이 보여 준다 */
+  practice: boolean;
+  onPeek: () => void;
+  onFocus: (p: string | null) => void;
   danger: Map<string, number> | null;
 }) {
   useEffect(() => () => onFocus(null), []);
+  /** 이번 턴만 추천 보기 (Controls 는 턴마다 새로 만들어져서 저절로 꺼진다) */
+  const [peek, setPeek] = useState(false);
+  const hint = hintsAlways || peek ? hintRaw : null;
   const [selected, setSelected] = useState<string | null>(null);
   const [riichi, setRiichi] = useState(false);
   const [choose, setChoose] = useState<{ kind: 'chi' | 'peng' | 'gang'; options: string[] } | null>(null);
@@ -544,7 +561,7 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hi
   });
 
   // ---- 추천 ----
-  const hr = hint?.reply;
+  const hr = hint?.top?.[0] ? hint.top[0].reply : hint?.reply;
   const hintTile = canDiscard && hr?.dapai ? hr.dapai.replace('*', '') : null;
   let hintBtn: string | null = null;
   if (hint && pending?.kind === 'zimo') {
@@ -557,7 +574,40 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hi
     else if (hr?.fulou) hintBtn = pending.chi.includes(hr.fulou) ? '치' : pending.peng.includes(hr.fulou) ? '퐁' : '깡';
     else hintBtn = '패스';
   }
-  const hintKey = !hintTile ? null : hintTile.endsWith('_') ? 'z' : 'h' + tiles.indexOf(hintTile);
+  const keyOfDapai = (d: string) => (d.endsWith('_') ? 'z' : 'h' + tiles.indexOf(d));
+  const hintKey = !hintTile ? null : keyOfDapai(hintTile);
+  /** 손패 칸 → 추천 순위(2·3순위만. 1순위는 💡) */
+  const rankOf = new Map<string, number>();
+  if (canDiscard) {
+    hint?.top?.forEach((c, i) => {
+      const d = c.reply?.dapai?.replace('*', '');
+      if (!d || i === 0) return;
+      const k = keyOfDapai(d);
+      if (k !== hintKey && !rankOf.has(k)) rankOf.set(k, i + 1);
+    });
+  }
+  const peekable = canPeek && !hintsAlways && !riichi && !sp.lizhi && !choose
+    && (pending?.kind === 'zimo' || pending?.kind === 'discard' || pending?.kind === 'call');
+  const askPeek = () => {
+    if (peek) return;
+    if (!practice && !confirm('이번 턴 추천을 볼까요?\n추천을 본 대국은 연습 대국으로 기록돼요(업적·기풍진단 등에서 빠져요).')) return;
+    onPeek();
+    setPeek(true);
+  };
+  const peekBtn = <button class={'act peek' + (peek ? ' on' : '')} onClick={askPeek}>{peek && !hintRaw ? '💡 계산 중…' : '💡 추천'}</button>;
+  /** 추천 수 한 줄 표시 */
+  const moveLabel = (r: Record<string, string> | undefined) => {
+    if (!r || !Object.keys(r).length) return <span class="rm-txt">패스</span>;
+    if (r.hule) return <span class="rm-txt win">{pending?.kind === 'zimo' ? '쯔모' : '론'}</span>;
+    if (r.daopai) return <span class="rm-txt">구종구패</span>;
+    if (r.dapai) return <>{r.dapai.includes('*') && <span class="rm-txt riichi">리치</span>}<Tile p={r.dapai.slice(0, 2)} w={Math.max(18, hw * 0.55)} /></>;
+    const m = r.fulou ?? r.gang;
+    if (m) {
+      const kind = r.gang ? '깡' : pending?.kind === 'call' && pending.chi.includes(m) ? '치' : pending?.kind === 'call' && pending.peng.includes(m) ? '퐁' : '깡';
+      return <><span class="rm-txt call">{kind}</span><Meld m={m} w={Math.max(14, hw * 0.42)} /></>;
+    }
+    return <span class="rm-txt">?</span>;
+  };
 
   // ---- 대기패·샹텐 ----
   const lookKey = press?.key ?? selected;
@@ -633,8 +683,22 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hi
 
   return (
     <div class="controls">
-      {(settings.showShanten || waits) && (
+      {(settings.showShanten || waits || hint || (peekable && !portrait)) && (
         <div class="side-info">
+          {peekable && !portrait && peekBtn}
+          {hint && (
+            <div class="rec-panel">
+              <div class="wp-title">💡 추천 · {hint.source === 'miai' ? 'MIAI' : 'kobalab'}</div>
+              {(hint.top ?? [{ reply: hint.reply, prob: NaN }]).map((c, i) => (
+                <div class={'rec-row' + (i === 0 ? ' first' : '')} key={i}>
+                  <b class="rk-num">{i + 1}</b>
+                  <span class="rm">{moveLabel(c.reply)}</span>
+                  {!isNaN(c.prob) && <em>{Math.round(c.prob * 100)}%</em>}
+                </div>
+              ))}
+              {!hint.top && <div class="rec-note">MIAI 모델이 있으면 2·3순위도 보여요</div>}
+            </div>
+          )}
           {settings.showShanten && <div class="shanten-chip">{shantenText(model, me)}</div>}
           {waits && (
             <div class="waits-panel">
@@ -664,10 +728,8 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hi
         </div>
       )}
       <div class="action-row" style={{ minHeight: 54 + 'px' }}>
-        {hintText && <div class="hint">{hintText}</div>}
-        {!hintText && hint && (hintKey || hintBtn) && (
-          <div class="hint rec-label">💡 추천 · {hint.source === 'miai' ? 'MIAI' : 'kobalab'}</div>
-        )}
+        {hintText && <div class={'hint' + (peekable ? ' shift' : '')}>{hintText}</div>}
+        {peekable && portrait && peekBtn}
         {choose ? (
           <div class="choose">
             {choose.options.map((m) => (
@@ -697,6 +759,7 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hi
             return (
               <span class="hand-slot" key={key} data-k={key} data-r={p}>
                 {danger && canDiscard && <DangerTag d={danger.get(p)} />}
+                {rankOf.has(key) && <span class="rk-tag">{rankOf.get(key)}</span>}
                 <Tile p={p} w={hw}
                   class={(selected === key ? 'selected ' : '') + (canDiscard && !ok ? 'blocked' : '') + (hintKey === key ? ' recommend' : '') + (callable(p) ? ' callable' : '')}
                   onClick={() => discard(p, key)} />
@@ -709,6 +772,7 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hi
           {zimo && (
             <span class="hand-slot" data-k="z" data-r={zimo + '_'}>
               {danger && canDiscard && <DangerTag d={danger.get(zimo)} />}
+              {rankOf.has('z') && <span class="rk-tag">{rankOf.get('z')}</span>}
               <Tile p={zimo} w={hw}
                 class={(selected === 'z' ? 'selected ' : '') + (canDiscard && !allowed.includes(zimo + '_') ? 'blocked' : '') + ' drawn' + (hintKey === 'z' ? ' recommend' : '')}
                 onClick={() => discard(zimo + '_', 'z')} />
@@ -782,7 +846,7 @@ export function ShoupaiView({ str, w }: { str: string; w: number }) {
   );
 }
 
-function HuleDialog({ hule, model, names, me, onOk }: { hule: any; model: any; names: string[]; me: number; onOk: () => void }) {
+function HuleDialog({ hule, model, names, me, onOk, onUndo }: { hule: any; model: any; names: string[]; me: number; onOk: () => void; onUndo?: () => void }) {
   const tsumo = hule.baojia == null;
   const tw = Math.min(30, (window.innerWidth * 0.86) / 16);
   const limit = handLimitName(hule.fanshu, hule.fu, hule.damanguan);
@@ -816,13 +880,18 @@ function HuleDialog({ hule, model, names, me, onOk }: { hule: any; model: any; n
           <b>{fmt(hule.defen)}점</b>
         </div>
         <FenpeiList fenpei={hule.fenpei} model={model} names={names} />
-        <button class="primary" onClick={onOk}>확인</button>
+        {onUndo ? (
+          <div class="final-btns">
+            <button class="secondary" onClick={onUndo}>↶ 무르기</button>
+            <button class="primary" onClick={onOk}>확인</button>
+          </div>
+        ) : <button class="primary" onClick={onOk}>확인</button>}
       </div>
     </div>
   );
 }
 
-function PingjuDialog({ pingju, model, names, onOk }: { pingju: any; model: any; names: string[]; onOk: () => void }) {
+function PingjuDialog({ pingju, model, names, onOk, onUndo }: { pingju: any; model: any; names: string[]; onOk: () => void; onUndo?: () => void }) {
   const tw = Math.min(24, (window.innerWidth * 0.86) / 17);
   return (
     <div class="dialog-back">
@@ -837,7 +906,12 @@ function PingjuDialog({ pingju, model, names, onOk }: { pingju: any; model: any;
           ))}
         </div>
         <FenpeiList fenpei={pingju.fenpei} model={model} names={names} />
-        <button class="primary" onClick={onOk}>확인</button>
+        {onUndo ? (
+          <div class="final-btns">
+            <button class="secondary" onClick={onUndo}>↶ 무르기</button>
+            <button class="primary" onClick={onOk}>확인</button>
+          </div>
+        ) : <button class="primary" onClick={onOk}>확인</button>}
       </div>
     </div>
   );

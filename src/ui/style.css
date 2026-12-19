@@ -775,3 +775,23 @@ body.show-corners .tile:not(.side) .glyph { transform: translate(6%, 7%) scale(0
   background: rgba(15, 18, 48, 0.7); font-size: 14px; font-weight: 800; color: #ffe3b8;
 }
 .portrait .top-bar { padding-right: 150px; }
+
+/* 추천: 1~3순위 패널, 손패 순위 표시, 이번 턴만 보기 버튼 */
+.rec-panel { background: rgba(15, 18, 48, 0.9); border: 1px solid rgba(79, 227, 160, 0.55); border-radius: 12px; padding: 6px 8px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45); }
+.rec-panel .wp-title { color: #8ff0c4; }
+.rec-row { display: flex; align-items: center; gap: 6px; padding: 1px 0; opacity: 0.8; }
+.rec-row.first { opacity: 1; }
+.rec-row .rk-num { width: 16px; height: 16px; border-radius: 50%; background: rgba(255, 255, 255, 0.18); font-size: 11px; display: inline-flex; align-items: center; justify-content: center; }
+.rec-row.first .rk-num { background: #4fe3a0; color: #0b2a1c; }
+.rec-row .rm { display: inline-flex; align-items: center; gap: 4px; }
+.rec-row em { font-style: normal; font-size: 13px; font-weight: 800; color: #fff; margin-left: auto; padding-left: 6px; }
+.rm-txt { font-size: 12px; font-weight: 800; padding: 1px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.14); }
+.rm-txt.riichi { background: #d8436a; }
+.rm-txt.win { background: #f0705a; color: #2a1020; }
+.rm-txt.call { background: #4a6fe0; }
+.rec-note { font-size: 10px; color: var(--ink-dim); margin-top: 2px; }
+.rk-tag { position: absolute; top: 2px; right: 2px; z-index: 3; width: 15px; height: 15px; border-radius: 50%; background: rgba(79, 227, 160, 0.9); color: #0b2a1c; font-size: 10px; font-weight: 900; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.act.peek { margin-right: auto; background: rgba(79, 227, 160, 0.18); border: 1px solid rgba(79, 227, 160, 0.6); color: #bff7dc; min-width: 0; padding: 0 12px; font-size: 15px; }
+.act.peek.on { background: rgba(79, 227, 160, 0.35); }
+.hint.shift { left: 112px; }
+.side-info .act.peek { pointer-events: auto; margin: 0; height: 38px; order: 9; }

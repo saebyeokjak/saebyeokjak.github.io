@@ -141,6 +141,25 @@ const REPLY_FN: Record<string, string> = {
   gangzimo: 'reply_zimo', hule: 'reply_hule', pingju: 'reply_pingju',
 };
 
+/** 추천 후보 한 줄: 응답과 MIAI 확률 */
+export interface HintCand {
+  reply: Record<string, string> | undefined;
+  prob: number;
+}
+
+/** 같은 수(쯔모기리·손에서 같은 패)를 합치고 확률 높은 순으로 3개까지 (1% 미만은 뺀다) */
+function topCands(list: HintCand[]): HintCand[] {
+  const key = (r: HintCand['reply']) => JSON.stringify(r?.dapai ? { dapai: r.dapai.replace('_', '') } : r ?? {});
+  const merged = new Map<string, HintCand>();
+  for (const c of list) {
+    const k = key(c.reply);
+    const m = merged.get(k);
+    if (m) m.prob += c.prob;
+    else merged.set(k, { reply: c.reply, prob: c.prob });
+  }
+  return [...merged.values()].sort((a, b) => b.prob - a.prob).filter((c, i) => i === 0 || c.prob >= 0.01).slice(0, 3);
+}
+
 /**
  * 엔진과 각 자리 사이에 끼어 응답을 기록하고, 이어하기 때는 기록을 그대로 돌려준다.
  * 기록이 끝나는 지점부터는 실제 플레이어(AI 또는 나)에게 넘긴다.
@@ -231,7 +250,7 @@ export class GameSession {
   newAchievements: { icon: string; name: string }[] = [];
   /** 추천(연습용): 내 자리를 같이 보는 AI 와 그 AI 의 이번 수 */
   advisor: MiaiPlayer | null = null;
-  hint: { reply: Record<string, string> | undefined; source: 'miai' | 'kobalab' } | null = null;
+  hint: { reply: Record<string, string> | undefined; source: 'miai' | 'kobalab'; top?: HintCand[] } | null = null;
   /** 위험패 표시(연습): 내 차례에 패마다 방총 확률 */
   danger: Map<string, number> | null = null;
   private hintSeq = 0;
@@ -365,17 +384,24 @@ export class GameSession {
         this.markPractice();
         this.emit();
       }
-      if (!showHint || seq !== this.hintSeq) return;
+      // 랭크전이 아니면 늘 계산해 둔다: 늘 보기(설정) 또는 그 턴만 보기(💡 버튼)로 화면에 낸다
+      if (this.data.config.ranked || seq !== this.hintSeq) return;
       if (!reply || !Object.keys(reply).length) {
         // 남의 패에 대해 아무것도 안 하는 게 추천이면 '패스' 를 보여 준다
         if (!msg.dapai && !msg.gang) return;
       }
-      this.hint = { reply, source: adv.lastSource };
-      this.markPractice();
+      const top = adv.lastSource === 'miai' && adv.lastCands ? topCands(adv.lastCands) : undefined;
+      this.hint = { reply, source: adv.lastSource, top };
+      if (showHint) this.markPractice();
       this.emit();
     });
     // 고를 게 있는 순간이었는지는 메시지를 받은 즉시 정해진다(답은 나중에 올 수 있다)
     ev.aiDecided ??= adv.lastDecided;
+  }
+
+  /** 💡 버튼으로 이번 턴 추천을 봤다 */
+  peekHint() {
+    this.markPractice();
   }
 
   /** 추천·위험패를 본 대국은 연습 대국으로 */
