@@ -513,22 +513,22 @@ export class GameSession {
     this.onFinish(paipu);
   }
 
-  /** 무를 수 있는가: 랭크전이 아니고, 끝나지 않았고, 내가 직접 버린 패가 있다 */
+  /** 무를 수 있는가: 끝나지 않았고, 내가 직접 버린 패가 있다 (랭크전도 된다) */
   get canUndo() {
-    return !this.data.config.ranked && !this.ended && !!this.data.undo?.length;
+    return !this.ended && !!this.data.undo?.length;
   }
 
   /**
    * 마지막으로 직접 버린 패 직전으로 되돌린 저장 데이터. 이걸로 새 세션을 만들면 그 순간부터 다시 둔다.
    * 엔진은 메시지를 네 자리 모두에 보내므로 네 자리의 응답 기록을 같은 번호에서 자르면 된다.
-   * 무르기를 쓴 대국은 연습 대국이 된다.
+   * 자유 대국은 무르기를 쓰면 연습 대국이 된다. 랭크전은 그대로 랭크 포인트·전적에 들어간다.
    */
   undoData(): SaveData | null {
     if (!this.canUndo) return null;
     const d: SaveData = JSON.parse(JSON.stringify(this.data));
     const k = d.undo!.pop()!;
     d.replies = d.replies.map((r) => r.slice(0, k));
-    d.practice = true;
+    if (!d.config.ranked) d.practice = true;
     return d;
   }
 

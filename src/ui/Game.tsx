@@ -156,7 +156,7 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
   const pending = human.pending;
   const undoable = settings.undoButton && session.canUndo;
   const tryUndo = () => {
-    if (!session.data.practice && !confirm('한 수 무를까요?\n무르기를 쓰면 이 대국은 연습 대국으로 기록돼요(업적·기풍진단 등에서 빠져요).')) return;
+    if (!session.config.ranked && !session.data.practice && !confirm('한 수 무를까요?\n무르기를 쓰면 이 대국은 연습 대국으로 기록돼요(업적·기풍진단 등에서 빠져요).')) return;
     onUndo();
   };
 
@@ -383,21 +383,30 @@ function OppHand({ sp, rel, W, H, L, c, g, tw, handT, corner, focus }: {
   for (const su of ['m', 'p', 's', 'z']) for (let k = 1; k < sp._bingpai[su].length; k++) n += sp._bingpai[su][k];
   const closed = Math.max(0, n - (zimo ? 1 : 0));
   // 너비 단위: 패 1장 = 1, 부로는 옆으로 누운 패 몫을 더한다
-  const units = closed + (zimo ? 1.3 : 0) + melds.reduce((a, m) => a + m.replace(/[^\d]/g, '').length + 0.6, 0) + 0.3;
+  const backUnits = closed + (zimo ? 1.3 : 0) + 0.3;
+  const meldUnits = melds.reduce((a, m) => a + m.replace(/[^\d]/g, '').length + 0.6, 0);
+  const units = backUnits + meldUnits;
   // 버림패 3줄 바로 바깥(화면이 넓으면 가장자리까지 가지 않는다)
   const riverOut = c / 2 + g + 3 * tw * 1.34 + 10;
-  const edge = Math.min((rel % 2 === 1 ? W : H) / 2, riverOut + handT + 12);
+  const half = (rel % 2 === 1 ? W : H) / 2;
   const along = rel % 2 === 1 ? H : W;
-  const w = corner
-    ? Math.min(handT / 1.34, tw * 0.85, (W / 2 - c / 2 - g - 10) / units)
-    : Math.min(handT / 1.34, tw * 0.95, (along - 2 * (handT + 10)) / units);
-  const top = L / 2 + edge - w * 1.34 - 2;
-  const left = corner ? L / 2 + c / 2 + g + 6 : L / 2 - (units * w) / 2;
+  const span = corner ? W / 2 - c / 2 - g - 10 : along - 2 * (handT + 10);
+  const w = Math.min(handT / 1.34, tw * (corner ? 0.85 : 0.95), span / units);
+  // 부로(치·퐁·깡)는 뒷면 패보다 크게: 자리가 남으면 버림패의 약 80%까지 키운다 (PC 처럼 화면이 넓을 때)
+  const mw = !melds.length ? w : Math.max(w, Math.min(
+    tw * 0.8,
+    (half - riverOut - 6) / 1.34,
+    (span - backUnits * w) / meldUnits,
+  ));
+  const rowH = Math.max(w, mw) * 1.34;
+  const edge = Math.min(half, riverOut + Math.max(handT, rowH) + 12);
+  const top = L / 2 + edge - rowH - 2;
+  const left = corner ? L / 2 + c / 2 + g + 6 : L / 2 - (backUnits * w + meldUnits * mw) / 2;
   return (
     <div class="opp-hand" style={{ left: left + 'px', top: top + 'px' }}>
       {Array.from({ length: closed }, (_, i) => <Tile key={'b' + i} p="_" w={w} back />)}
       {zimo && <Tile key="z" p="_" w={w} back class="drawn-gap" />}
-      {melds.map((m, i) => <span class="opp-meld" key={i}><Meld m={m} w={w} focus={focus} /></span>)}
+      {melds.map((m, i) => <span class="opp-meld" key={i}><Meld m={m} w={mw} focus={focus} /></span>)}
     </div>
   );
 }
@@ -1063,7 +1072,7 @@ function Menu({ settings, onSettings, onClose, onHome, onProfile, opps, names, i
   };
   const toggle = (k: typeof toggleKeys[number]) => onSettings({ ...settings, [k]: !settings[k] });
   const rows: [typeof toggleKeys[number], string][] = [
-    ['tileCorners', '패 모서리 숫자 표시'], ['autoSort', '손패 자동 정렬 (끄면 뽑은 패를 끝에 그대로 둠)'], ['autoHule', '자동 화료'], ['noCall', '울기 안 함 (치·퐁·깡 묻지 않기)'], ['oneTap', '한 번 탭으로 버리기'], ['sound', '효과음'], ['hints', '💡 추천 보기 (연습: 켠 대국은 전적에서 따로)'], ['showShanten', '샹텐 수 보기'], ['showScore', '대기패 점수 미리보기'], ['showDanger', '⚠ 위험패 표시 (연습 · MIAI 모델 필요)'], ['showTsumogiri', '쯔모기리 패 어둡게 표시'], ['showWaits', '텐파이면 내 대기 상태 늘 보기'], ['undoButton', '↶ 무르기 버튼 (연습: 쓴 대국은 전적에서 따로)'],
+    ['tileCorners', '패 모서리 숫자 표시'], ['autoSort', '손패 자동 정렬 (끄면 뽑은 패를 끝에 그대로 둠)'], ['autoHule', '자동 화료'], ['noCall', '울기 안 함 (치·퐁·깡 묻지 않기)'], ['oneTap', '한 번 탭으로 버리기'], ['sound', '효과음'], ['hints', '💡 추천 보기 (연습: 켠 대국은 전적에서 따로)'], ['showShanten', '샹텐 수 보기'], ['showScore', '대기패 점수 미리보기'], ['showDanger', '⚠ 위험패 표시 (연습 · MIAI 모델 필요)'], ['showTsumogiri', '쯔모기리 패 어둡게 표시'], ['showWaits', '텐파이면 내 대기 상태 늘 보기'], ['undoButton', '↶ 무르기 버튼 (자유 대국은 쓰면 연습으로 · 랭크전은 그대로 반영)'],
   ];
   return (
     <div class="dialog-back" onClick={onClose}>
@@ -1087,9 +1096,9 @@ function Menu({ settings, onSettings, onClose, onHome, onProfile, opps, names, i
         <div class="d-title"><span class="how">설정</span></div>
         {rows.map(([k, label]) => (
           <label class="switch-row" key={k}>
-            <span>{label}{ranked && (k === 'hints' || k === 'showDanger' || k === 'undoButton') ? ' — 랭크전에서는 꺼져 있어요' : ''}</span>
-            <input type="checkbox" checked={settings[k] && !(ranked && (k === 'hints' || k === 'showDanger' || k === 'undoButton'))}
-              disabled={ranked && (k === 'hints' || k === 'showDanger' || k === 'undoButton')} onChange={() => toggle(k)} />
+            <span>{label}{ranked && (k === 'hints' || k === 'showDanger') ? ' — 랭크전에서는 꺼져 있어요' : ''}</span>
+            <input type="checkbox" checked={settings[k] && !(ranked && (k === 'hints' || k === 'showDanger'))}
+              disabled={ranked && (k === 'hints' || k === 'showDanger')} onChange={() => toggle(k)} />
           </label>
         ))}
         <label class="switch-row">
