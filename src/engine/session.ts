@@ -1,12 +1,12 @@
 import Majiang from '@kobalab/majiang-core';
-import { mergeCands, topOf, type Cand } from '../cands.ts';
+import { mergeCands, topOf, probOf, type Cand } from '../cands.ts';
 import AI from '@kobalab/majiang-ai';
 import { makeRule, type GameLength } from './rules.ts';
 import { HumanPlayer, type PlaySettings } from './human.ts';
 import LegacyAI from './legacy/player-0004.js';
 import { MiaiPlayer, type Habit, type MiaiBackend } from '../ai/miai-player.ts';
 import type { SeatSetup } from '../opponents.ts';
-import { analyzePaipu, sameDecision, type EvalStats, type GameStats } from './stats.ts';
+import { analyzePaipu, sameDecision, BAD_PROB, type EvalStats, type GameStats } from './stats.ts';
 
 /** 한 메시지에 대한 내 수와 AI 1순위 */
 interface EvalSlot {
@@ -19,6 +19,8 @@ interface EvalSlot {
   src?: 'miai' | 'kobalab';
   human?: Record<string, string>;
   asked?: boolean;
+  /** MIAI 후보(같은 수 합침, 확률 순) */
+  cands?: Cand[];
 }
 
 /** 입문(kobalab 0004) / 초보(kobalab 최신) / 중급(MIAI + 실수) / 고수(MIAI) */
@@ -366,6 +368,7 @@ export class GameSession {
       ev.ai = reply;
       ev.aiDone = true;
       ev.src = adv.lastSource;
+      ev.cands = adv.lastSource === 'miai' && adv.lastCands ? mergeCands(adv.lastCands) : undefined;
       this.tryEval(ev);
       if (showDanger && seq === this.hintSeq && adv.lastDanger) {
         this.danger = adv.lastDanger;
@@ -422,6 +425,18 @@ export class GameSession {
       e.miai++;
       if (same) e.agreeMiai = (e.agreeMiai ?? 0) + 1;
     }
+    // NAGA·Mortal 처럼 1순위만이 아니라 내 수를 AI 가 얼마나 좋게 봤는지로 매긴다
+    const c = ev.cands;
+    if (c?.length && c[0].prob > 0) {
+      const p = probOf(c, ev.human);
+      const i = c.findIndex((x) => sameDecision(x.reply, ev.human));
+      e.rated = (e.rated ?? 0) + 1;
+      e.ratio = (e.ratio ?? 0) + Math.min(1, p / c[0].prob);
+      e.prob = (e.prob ?? 0) + p;
+      if (i >= 0 && i < 3) e.top3 = (e.top3 ?? 0) + 1;
+      if (p < BAD_PROB) e.bad = (e.bad ?? 0) + 1;
+    }
+    this.emit();
     this.scheduleSave();
   }
 

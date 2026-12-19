@@ -37,6 +37,8 @@ export interface AppSettings extends PlaySettings {
   undoButton: boolean;
   /** 손패 자동 정렬 (끄면 뽑은 패가 정렬되지 않고 손패 끝에 남는다) */
   autoSort: boolean;
+  /** 대국 중 AI 일치도·평점 보기 (랭크전은 끝난 뒤 결과창에서만) */
+  showRating: boolean;
 }
 
 const KEY = 'saebyeokjak.settings';
@@ -62,6 +64,7 @@ const DEFAULTS: AppSettings = {
   tileSize: 1,
   undoButton: true,
   autoSort: true,
+  showRating: false,
 };
 
 export function loadSettings(): AppSettings {

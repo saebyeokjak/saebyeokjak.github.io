@@ -33,6 +33,33 @@ export interface EvalStats {
   miai: number;
   /** MIAI 가 판단한 수 중 일치 */
   agreeMiai?: number;
+  /** MIAI 후보 확률로 매긴 판단 수 (평점·악수율의 분모) */
+  rated?: number;
+  /** 내 수 확률 ÷ 1순위 확률 의 합. 평점 = 평균 × 100 (1순위면 100, 1순위와 비슷하게 본 수면 거의 100) */
+  ratio?: number;
+  /** 내 수가 MIAI 1~3순위 안 */
+  top3?: number;
+  /** 악수: 내 수를 MIAI 가 5% 미만으로 봤다 */
+  bad?: number;
+  /** 내 수 확률의 합 */
+  prob?: number;
+}
+
+/** 악수 기준: MIAI 가 이 확률 미만으로 본 수 */
+export const BAD_PROB = 0.05;
+
+/** 평점·1~3순위율·악수율 (MIAI 로 매긴 판단이 없으면 null) */
+export function ratingOf(e: EvalStats | undefined | null) {
+  if (!e?.rated) return null;
+  return {
+    n: e.rated,
+    rating: ((e.ratio ?? 0) / e.rated) * 100,
+    agree: (e.agreeMiai ?? 0) / Math.max(1, e.miai),
+    top3: (e.top3 ?? 0) / e.rated,
+    bad: (e.bad ?? 0) / e.rated,
+    badN: e.bad ?? 0,
+    avgProb: (e.prob ?? 0) / e.rated,
+  };
 }
 
 export const emptyStats = (): GameStats => ({

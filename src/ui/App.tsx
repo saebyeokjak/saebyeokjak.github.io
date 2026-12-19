@@ -293,6 +293,40 @@ function Prep({ phase, onDownload, onFallback, onCancel }: {
   );
 }
 
+/** 홈: MIAI 모델이 이 기기에 없을 때만 보이는 내려받기 카드. 받고 나면 사라진다. */
+function MiaiGetCard() {
+  const [cached, setCached] = useState<boolean | null>(null);
+  const [st, setSt] = useState<LoadState>(miaiHost.state);
+  useEffect(() => miaiHost.subscribe(setSt), []);
+  useEffect(() => { void modelCached().then(setCached); }, []);
+  if (cached !== false || st.status === 'ready') return null;
+  const pct = Math.min(100, (st.loaded / (st.total || 1)) * 100);
+  return (
+    <section class="card miai-get">
+      {st.status === 'loading' ? (
+        <>
+          <div class="mg-title">{st.loaded >= st.total * 0.99 ? 'AI 엔진을 켜는 중…' : 'MIAI 내려받는 중…'}</div>
+          <div class="bar"><div style={{ width: pct + '%' }} /></div>
+          <div class="mb">{(st.loaded / 1048576).toFixed(1)} / {(st.total / 1048576).toFixed(0)} MB</div>
+        </>
+      ) : (
+        <>
+          <div class="mg-row">
+            <div>
+              <div class="mg-title">🧠 MIAI 받기</div>
+              <div class="mg-sub">중급·고수 AI, 추천 1~3순위, 위험패, 복기, AI 평점에 쓰여요. 약 {MODEL_MB}MB · 한 번만 받으면 돼요 (와이파이 권장)</div>
+              {st.status === 'error' && <div class="mg-err">받지 못했어요: {st.error}</div>}
+            </div>
+            <button class="primary mg-btn" onClick={() => { void miaiHost.load().then(() => setCached(true), () => {}); }}>
+              {st.status === 'error' ? '다시 받기' : '받기'}
+            </button>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
 function Home({ save, history, settings, onSeats, onResume, onStart, onProfile, onRanked, rank }: {
   onProfile: () => void;
   onRanked: (length: GameLength) => void;
@@ -334,6 +368,8 @@ function Home({ save, history, settings, onSeats, onResume, onStart, onProfile, 
           </span>
         </button>
       )}
+
+      <MiaiGetCard />
 
       <div class="seg length-seg">
         {(['hanchan', 'tonpu'] as GameLength[]).map((l) => (

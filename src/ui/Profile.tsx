@@ -37,6 +37,8 @@ export function ProfileScreen({ history, rank, onBack, onStartRank, onReview, on
   const achv = loadAchv();
   const wins = loadWins().slice(-12).reverse();
   const [allWins, setAllWins] = useState(false);
+  /** 업적은 기본으로 접어 둔다 */
+  const [showAchv, setShowAchv] = useState(false);
   const [resetStep, setResetStep] = useState<0 | 1 | 2>(0);
   const [mortal, setMortal] = useState<HistoryEntry | null>(null);
   const [topOf, setTopOf] = useState<HistoryEntry | null>(null);
@@ -129,8 +131,11 @@ export function ProfileScreen({ history, rank, onBack, onStartRank, onReview, on
       </section>
 
       <section class="card">
-        <h2>업적 <small>{Object.keys(achv).length} / {ACHIEVEMENTS.length}</small></h2>
-        <div class="achv-grid">
+        <h2 class="achv-head">
+          <span>업적 <small>{Object.keys(achv).length} / {ACHIEVEMENTS.length}</small></span>
+          <button class="link-btn" onClick={() => setShowAchv(!showAchv)}>{showAchv ? '접기' : '펼쳐 보기'}</button>
+        </h2>
+        {showAchv && <div class="achv-grid">
           {ACHIEVEMENTS.map((a) => (
             <div class={'achv' + (achv[a.id] ? ' got' : '')} key={a.id} title={a.desc}>
               <span class="achv-icon">{achv[a.id] ? a.icon : '🔒'}</span>
@@ -138,7 +143,7 @@ export function ProfileScreen({ history, rank, onBack, onStartRank, onReview, on
               <span class="achv-desc">{a.desc}</span>
             </div>
           ))}
-        </div>
+        </div>}
       </section>
 
       <section class="card">

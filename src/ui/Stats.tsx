@@ -3,7 +3,8 @@
  * 추천을 보며 둔 연습 대국은 모든 집계에서 뺀다.
  */
 import type { HistoryEntry, Level } from '../engine/session.ts';
-import { estimateRank } from '../engine/stats.ts';
+import { estimateRank, ratingOf, type EvalStats } from '../engine/stats.ts';
+import { RatingSummary } from './Rating.tsx';
 import { LENGTH_LABEL } from '../engine/rules.ts';
 import { LEVEL_LABEL, LEVELS, opponentTags } from '../opponents.ts';
 
@@ -60,6 +61,16 @@ export function StatsBody({ history, onReview, onMortal, onTop }: { history: His
   const useMiai = E.miai >= 30;
   const rate = useMiai ? E.agreeMiai / E.miai : E.n ? E.agree / E.n : 0;
   const rank = estimateRank(rate);
+  // 평점·악수율: MIAI 후보 확률이 기록된 대국만 (이번 업데이트 이후)
+  const R = evals.reduce<EvalStats>((a, h) => {
+    const e = h.eval!;
+    if (!e.rated) return a;
+    return {
+      ...a, n: a.n + e.n, agree: a.agree + e.agree, miai: a.miai + e.miai, agreeMiai: (a.agreeMiai ?? 0) + (e.agreeMiai ?? 0),
+      rated: (a.rated ?? 0) + e.rated, ratio: (a.ratio ?? 0) + (e.ratio ?? 0), top3: (a.top3 ?? 0) + (e.top3 ?? 0),
+      bad: (a.bad ?? 0) + (e.bad ?? 0), prob: (a.prob ?? 0) + (e.prob ?? 0),
+    };
+  }, { n: 0, agree: 0, miai: 0, agreeMiai: 0, rated: 0 });
   const trend = evals.slice(-12).map((h) => {
     const e = h.eval!;
     return e.miai >= 10 ? (e.agreeMiai ?? 0) / e.miai : e.agree / e.n;
@@ -141,6 +152,7 @@ export function StatsBody({ history, onReview, onMortal, onTop }: { history: His
                     ))}
                   </div>
                 )}
+                {(R.rated ?? 0) >= 20 && <RatingSummary e={R} title="AI 평점 (전체)" />}
                 <p class="note">
                   {useMiai
                     ? 'MIAI가 같은 상황에서 고른 수와 얼마나 같았는지로 어림한 참고용 등급이에요.'
@@ -174,7 +186,7 @@ export function StatsBody({ history, onReview, onMortal, onTop }: { history: His
             <span>{new Date(h.at).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' })}</span>
             <span>{LENGTH_LABEL[h.length]}</span>
             <span class={'r r' + h.rank[0]}>{h.rank[0]}위{h.practice ? ' 💡' : ''}</span>
-            <span>{h.defen[0].toLocaleString('ko-KR')}{h.ranked ? ` (${h.ranked.delta >= 0 ? '+' : ''}${h.ranked.delta}pt)` : ''}</span>
+            <span>{h.defen[0].toLocaleString('ko-KR')}{h.ranked ? ` (${h.ranked.delta >= 0 ? '+' : ''}${h.ranked.delta}pt)` : ''}{ratingOf(h.eval) ? <em class="rr-rating"> 평점 {ratingOf(h.eval)!.rating.toFixed(0)}</em> : null}</span>
             <span class="opps-mini">
               {h.hasPaipu && onReview
                 ? <>

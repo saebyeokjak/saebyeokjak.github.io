@@ -3,6 +3,7 @@ import Majiang from '@kobalab/majiang-core';
 import { browserStorage, loadHistory, type GameSession } from '../engine/session.ts';
 import { ProfileScreen } from './Profile.tsx';
 import { TopMistakes } from './TopMistakes.tsx';
+import { RatingChip, RatingSummary } from './Rating.tsx';
 import type { HistoryEntry } from '../engine/session.ts';
 import type { Pending } from '../engine/human.ts';
 import { windName, yakuName, pingjuName, handLimitName } from '../engine/rules.ts';
@@ -213,6 +214,7 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
         danger={settings.showDanger ? session.danger : null}
         onFocus={setFocus}
         order={handOrder}
+        rating={settings.showRating && !session.config.ranked ? <RatingChip e={session.data.eval} /> : null}
         quick={(['autoSort', 'autoHule', 'noCall'] as const).map((k) => ({ k, on: !!settings[k], label: QUICK_LABEL[k], toggle: () => quickToggle(k) }))}
       />
 
@@ -435,7 +437,7 @@ function Meld({ m, w, focus }: { m: string; w: number; focus?: string | null }) 
 
 // ------------------------------------------------------------------ 손패와 버튼
 
-function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hint: hintRaw, hintsAlways, canPeek, practice, onPeek, onFocus, danger, order, quick }: {
+function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hint: hintRaw, hintsAlways, canPeek, practice, onPeek, onFocus, danger, order, quick, rating }: {
   pending: Pending | null; human: any; hw: number; meldW: number; portrait: boolean;
   settings: AppSettings; model: any; me: number;
   /** 계산해 둔 추천(랭크전이면 null). 늘 보기거나 💡 버튼을 눌렀을 때만 보여 준다 */
@@ -452,6 +454,8 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hi
   order: string[];
   /** 좌하단 빠른 설정 버튼 */
   quick: { k: string; on: boolean; label: string; toggle: () => void }[];
+  /** 대국 중 AI 일치도·평점 (옵션) */
+  rating: preact.JSX.Element | null;
 }) {
   useEffect(() => () => onFocus(null), []);
   /** 이번 턴만 추천 보기 (Controls 는 턴마다 새로 만들어져서 저절로 꺼진다) */
@@ -753,6 +757,7 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hi
       {(
         <div class="side-info">
           {peekable && !portrait && peekBtn}
+          {rating}
           <div class="quick-bar">
             {quick.map((q) => (
               <button key={q.k} class={'quick' + (q.on ? ' on' : '')} aria-pressed={q.on} onClick={q.toggle}>
@@ -1042,6 +1047,7 @@ function FinalDialog({ paipu, names, icons, opps, rankChange, achv, onNext, onHo
             </span>
           </div>
         )}
+        {entry && <RatingSummary e={entry.eval} />}
         {entry && <TopMistakes entry={entry} paipu={paipu} onOpen={onScene} compact />}
         <div class="final-btns">
           <button class="secondary" onClick={onHome}>홈으로</button>
@@ -1072,7 +1078,7 @@ function Menu({ settings, onSettings, onClose, onHome, onProfile, opps, names, i
   };
   const toggle = (k: typeof toggleKeys[number]) => onSettings({ ...settings, [k]: !settings[k] });
   const rows: [typeof toggleKeys[number], string][] = [
-    ['tileCorners', '패 모서리 숫자 표시'], ['autoSort', '손패 자동 정렬 (끄면 뽑은 패를 끝에 그대로 둠)'], ['autoHule', '자동 화료'], ['noCall', '울기 안 함 (치·퐁·깡 묻지 않기)'], ['oneTap', '한 번 탭으로 버리기'], ['sound', '효과음'], ['hints', '💡 추천 보기 (연습: 켠 대국은 전적에서 따로)'], ['showShanten', '샹텐 수 보기'], ['showScore', '대기패 점수 미리보기'], ['showDanger', '⚠ 위험패 표시 (연습 · MIAI 모델 필요)'], ['showTsumogiri', '쯔모기리 패 어둡게 표시'], ['showWaits', '텐파이면 내 대기 상태 늘 보기'], ['undoButton', '↶ 무르기 버튼 (자유 대국은 쓰면 연습으로 · 랭크전은 그대로 반영)'],
+    ['tileCorners', '패 모서리 숫자 표시'], ['autoSort', '손패 자동 정렬 (끄면 뽑은 패를 끝에 그대로 둠)'], ['autoHule', '자동 화료'], ['noCall', '울기 안 함 (치·퐁·깡 묻지 않기)'], ['oneTap', '한 번 탭으로 버리기'], ['sound', '효과음'], ['hints', '💡 추천 보기 (연습: 켠 대국은 전적에서 따로)'], ['showShanten', '샹텐 수 보기'], ['showScore', '대기패 점수 미리보기'], ['showDanger', '⚠ 위험패 표시 (연습 · MIAI 모델 필요)'], ['showTsumogiri', '쯔모기리 패 어둡게 표시'], ['showWaits', '텐파이면 내 대기 상태 늘 보기'], ['showRating', '📈 대국 중 AI 일치도·평점 보기 (랭크전은 끝난 뒤 결과창에서)'], ['undoButton', '↶ 무르기 버튼 (자유 대국은 쓰면 연습으로 · 랭크전은 그대로 반영)'],
   ];
   return (
     <div class="dialog-back" onClick={onClose}>
@@ -1142,4 +1148,4 @@ function Menu({ settings, onSettings, onClose, onHome, onProfile, opps, names, i
   );
 }
 const QUICK_LABEL = { autoSort: '자동 정렬', autoHule: '자동 화료', noCall: '울기 안 함' } as const;
-const toggleKeys = ['tileCorners', 'autoSort', 'autoHule', 'noCall', 'oneTap', 'sound', 'hints', 'showShanten', 'showTsumogiri', 'showScore', 'showDanger', 'showWaits', 'undoButton'] as const;
+const toggleKeys = ['tileCorners', 'autoSort', 'autoHule', 'noCall', 'oneTap', 'sound', 'hints', 'showShanten', 'showTsumogiri', 'showScore', 'showDanger', 'showWaits', 'showRating', 'undoButton'] as const;
