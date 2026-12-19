@@ -2,6 +2,7 @@
  * 전적 화면 (작혼·작공방 전적 화면을 참고): 순위 성적, 국 단위 성적, AI 가 본 내 실력, 상대별 성적, 최근 대국.
  * 추천을 보며 둔 연습 대국은 모든 집계에서 뺀다.
  */
+import { useState } from 'preact/hooks';
 import type { HistoryEntry, Level } from '../engine/session.ts';
 import { estimateRank, ratingOf, type EvalStats } from '../engine/stats.ts';
 import { RatingSummary } from './Rating.tsx';
@@ -30,9 +31,19 @@ function topLevel(h: HistoryEntry): Level | null {
 }
 
 /** 성적 부분(프로필 화면 안에 들어간다) */
+const SCOPE_KEY = 'saebyeokjak.statsScope';
+/** 집계 범위: 최근 N판 (0 = 전체) */
+const SCOPES = [10, 20, 50, 0] as const;
+
 export function StatsBody({ history, onReview, onMortal, onTop }: { history: HistoryEntry[]; onReview?: (h: HistoryEntry) => void; onMortal?: (h: HistoryEntry) => void; onTop?: (h: HistoryEntry) => void }) {
-  const games = history.filter((h) => !h.practice);
-  const practiceN = history.length - games.length;
+  const [scope, setScopeState] = useState<number>(() => {
+    const v = Number(localStorage.getItem(SCOPE_KEY));
+    return (SCOPES as readonly number[]).includes(v) ? v : 0;
+  });
+  const setScope = (v: number) => { setScopeState(v); localStorage.setItem(SCOPE_KEY, String(v)); };
+  const allGames = history.filter((h) => !h.practice);
+  const games = scope ? allGames.slice(-scope) : allGames;
+  const practiceN = history.length - allGames.length;
   const n = games.length;
   const ranks = [1, 2, 3, 4].map((r) => games.filter((h) => h.rank[0] === r).length);
   const avgRank = n ? games.reduce((a, h) => a + h.rank[0], 0) / n : 0;
@@ -87,6 +98,17 @@ export function StatsBody({ history, onReview, onMortal, onTop }: { history: His
   const ranked = games.filter((h) => h.ranked);
   return (
     <>
+      {allGames.length > 0 && (
+        <div class="scope-row">
+          <span>집계 범위</span>
+          <div class="seg scope-seg">
+            {SCOPES.map((v) => (
+              <button key={v} class={scope === v ? 'on' : ''} onClick={() => setScope(v)}>{v ? `최근 ${v}판` : '전체'}</button>
+            ))}
+          </div>
+          {scope > 0 && allGames.length < scope && <em>아직 {allGames.length}판이라 전체와 같아요</em>}
+        </div>
+      )}
       {n === 0 ? (
         <section class="card"><p class="note">아직 끝낸 대국이 없어요. 한 판 두고 오세요!</p></section>
       ) : (

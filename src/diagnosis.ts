@@ -22,8 +22,16 @@ export function loadStyleStats(): StyleStats {
 
 export interface Axis { key: string; label: string; score: number; value: string; ref: string }
 
+/** 기풍진단 단계: 10판부터 보여 주고, 40판부터 정밀 */
+export const DIAG_MIN = 10;
+export const DIAG_FULL = 40;
+
 export interface Diagnosis {
   kyoku: number;
+  /** 진단에 쓴 판 수 */
+  games: number;
+  /** 1 첫 진단(10~19판) · 2 중간(20~39판) · 3 정밀(40판~) */
+  stage: 1 | 2 | 3;
   axes: Axis[];
   main: string;
   sub: string | null;
@@ -32,7 +40,7 @@ export interface Diagnosis {
   closest: { style: 'A' | 'B' | 'C'; rate: number } | null;
 }
 
-const clamp = (x: number) => Math.max(5, Math.min(95, Math.round(x)));
+const clampRaw = (x: number) => Math.max(5, Math.min(95, Math.round(x)));
 const pct = (x: number) => (x * 100).toFixed(1) + '%';
 
 export function diagnose(history: HistoryEntry[], style: StyleStats): Diagnosis | null {
@@ -42,7 +50,10 @@ export function diagnose(history: HistoryEntry[], style: StyleStats): Diagnosis 
     a.kyoku += s.kyoku; a.hule += s.hule; a.huleDefen += s.huleDefen; a.dealin += s.dealin; a.lizhi += s.lizhi; a.fulou += s.fulou;
     return a;
   }, { kyoku: 0, hule: 0, huleDefen: 0, dealin: 0, lizhi: 0, fulou: 0 });
-  if (S.kyoku < 40) return null;
+  if (games.length < DIAG_MIN || S.kyoku === 0) return null;
+  // 판이 적을 땐 평균(50) 쪽으로 당겨서 조심스럽게: 10판 55% → 20판 70% → 40판부터 그대로
+  const trust = 0.4 + 0.6 * Math.min(1, games.length / DIAG_FULL);
+  const clamp = (x: number) => clampRaw(50 + (x - 50) * trust);
 
   const win = S.hule / S.kyoku, dealin = S.dealin / S.kyoku, riichi = S.lizhi / S.kyoku, call = S.fulou / S.kyoku;
   const winValue = S.hule ? S.huleDefen / S.hule : 0;
@@ -84,7 +95,7 @@ export function diagnose(history: HistoryEntry[], style: StyleStats): Diagnosis 
     .map((k) => ({ style: k, rate: style[k].agree / style[k].n })).sort((a, b) => b.rate - a.rate);
 
   return {
-    kyoku: S.kyoku, axes, main, sub,
+    kyoku: S.kyoku, games: games.length, stage: games.length >= DIAG_FULL ? 3 : games.length >= 20 ? 2 : 1, axes, main, sub,
     summary: DESC[main],
     tips,
     closest: ranked[0] ?? null,

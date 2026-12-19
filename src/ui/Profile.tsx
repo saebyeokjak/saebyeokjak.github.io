@@ -6,7 +6,7 @@ import type { HistoryEntry } from '../engine/session.ts';
 import { STEPS, stepName, celestialLv, type RankState } from '../rank.ts';
 import { RankBadge, RankBar } from './RankBadge.tsx';
 import { StatsBody } from './Stats.tsx';
-import { diagnose, loadStyleStats, STYLE_NAME } from '../diagnosis.ts';
+import { diagnose, loadStyleStats, STYLE_NAME, DIAG_MIN, DIAG_FULL } from '../diagnosis.ts';
 import { ACHIEVEMENTS, loadAchv, loadWins } from '../achievements.ts';
 import { ShoupaiView } from './Game.tsx';
 import { MortalReview } from './MortalReview.tsx';
@@ -102,11 +102,20 @@ export function ProfileScreen({ history, rank, onBack, onStartRank, onReview, on
       </section>
 
       <section class="card">
-        <h2>기풍진단</h2>
+        <h2>기풍진단 {dg && <small class={'dg-stage s' + dg.stage}>{['', '첫 진단', '중간 진단', '정밀 진단'][dg.stage]} · {dg.games}판</small>}</h2>
         {!dg ? (
-          <p class="note">국 단위 기록이 40국 이상 쌓이면 진단해 드려요. 지금 {history.filter((h) => !h.practice).reduce((a, h) => a + (h.stats?.kyoku ?? 0), 0)}국.</p>
+          <>
+            <p class="note">{DIAG_MIN}판부터 진단해 드려요. 지금 {history.filter((h) => !h.practice && h.stats).length}판. 정확한 측정은 {DIAG_FULL}판 이상부터 가능해요.</p>
+            <div class="dg-progress"><div style={{ width: Math.min(100, history.filter((h) => !h.practice && h.stats).length / DIAG_MIN * 100) + '%' }} /></div>
+          </>
         ) : (
           <>
+            {dg.stage < 3 && (
+              <>
+                <div class="dg-progress"><div style={{ width: (dg.games / DIAG_FULL * 100) + '%' }} /></div>
+                <p class="note small">정확한 측정은 {DIAG_FULL}판 이상부터 가능해요. 지금은 판이 적어서 평균 쪽으로 조심스럽게 보여 드리고, 판이 쌓일수록 점점 또렷해져요. (정밀 진단까지 {DIAG_FULL - dg.games}판)</p>
+              </>
+            )}
             <div class="dg-type">
               <span class="dg-main">{dg.main}</span>
               {dg.sub && <span class="dg-sub">{dg.sub}</span>}
