@@ -90,6 +90,8 @@ export interface SaveData {
   eval?: EvalStats;
   /** 무르기 지점: 내가 직접 고른 타패의 응답 번호(모든 자리의 응답 기록이 이 번호에서 같은 메시지를 가리킨다) */
   undo?: number[];
+  /** 무르기 지점마다 그 직전의 AI 평가 집계 (undo 와 같은 순서). null 은 아직 평가 없음, false 는 모름(예전 저장) */
+  undoEval?: (EvalStats | null | false)[];
 }
 
 export interface HistoryEntry {
@@ -206,7 +208,13 @@ class SeatProxy {
       this.log[my] = reply ?? null;
       if (this.isHuman) {
         const ask = this.session.human.lastAsk;
-        if (reply?.dapai && (ask === 'zimo' || ask === 'discard')) (this.session.data.undo ??= []).push(my);
+        if (reply?.dapai && (ask === 'zimo' || ask === 'discard')) {
+          const d = this.session.data;
+          // 무르기 지점과 그 직전의 AI 평가 집계를 같이 남긴다(무르면 이 수부터의 평가를 뺀다)
+          if ((d.undoEval?.length ?? 0) !== (d.undo?.length ?? 0)) d.undoEval = (d.undo ?? []).map(() => false);
+          (d.undo ??= []).push(my);
+          (d.undoEval ??= []).push(d.eval ? JSON.parse(JSON.stringify(d.eval)) : null);
+        }
         this.session.noteHumanReply(reply);
       }
       this.session.scheduleSave();
@@ -547,8 +555,16 @@ export class GameSession {
   undoData(): SaveData | null {
     if (!this.canUndo) return null;
     const d: SaveData = JSON.parse(JSON.stringify(this.data));
+    const aligned = d.undoEval?.length === d.undo!.length;
     const k = d.undo!.pop()!;
     d.replies = d.replies.map((r) => r.slice(0, k));
+    // 무른 수(와 그 뒤 판단)는 AI 평가에서 뺀다
+    if (aligned) {
+      const ev = d.undoEval!.pop();
+      if (ev) d.eval = ev;
+      else if (ev === null) delete d.eval;
+      // false(예전 저장이라 모름)면 그대로 둔다
+    } else delete d.undoEval;
     if (!d.config.ranked) d.practice = true;
     return d;
   }
