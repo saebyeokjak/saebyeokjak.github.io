@@ -920,3 +920,5 @@ body.show-corners .tile:not(.side) .glyph { transform: translate(6%, 7%) scale(0
 .dg-stage.s3 { background: #4fe3a0; color: #0b2a1c; }
 .dg-progress { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.1); overflow: hidden; margin: 6px 0; }
 .dg-progress > div { height: 100%; background: linear-gradient(90deg, #ffb27a, #c88bff); }
+/* 대기패별 역 (리치 · 삼색 · 도라 1 · +쯔모 · 3판 40부) */
+.wp-yaku { display: block; font-size: 10px; color: #c9cbe8; max-width: 190px; white-space: normal; line-height: 1.25; margin-top: 1px; }

@@ -3,6 +3,7 @@
  * 남은 장수는 "보이는 패"(내 손패, 모든 버림패, 모든 부로, 도라 표시패)를 빼고 센다.
  */
 import Majiang from '@kobalab/majiang-core';
+import { yakuName } from '../engine/rules.ts';
 
 const norm = (s: string, d: string) => s + (d === '0' ? '5' : d);
 
@@ -34,6 +35,27 @@ export interface Wait {
   /** 론/쯔모 점수(뒷도라·일발 제외한 최소). 역이 없으면 null */
   ron?: number | null;
   tsumo?: number | null;
+  /** 어떤 역으로 몇 판 몇 부인지 짧게 (예: "리치 · 삼색 · 도라 1 · +쯔모 · 3판 40부") */
+  yaku?: string | null;
+}
+
+/** 대기 패널용 짧은 역 이름 */
+const SHORT: Record<string, string> = { '門前清自摸和': '쯔모', '三色同順': '삼색', '三色同刻': '삼색동각', '一気通貫': '일통', '混全帯幺九': '찬타', '純全帯幺九': '준찬타' };
+const yakuShort = (h: { name: string; fanshu: number | string }) => {
+  const n = SHORT[h.name] ?? yakuName(h.name);
+  return /ドラ$/.test(h.name) ? `${n} ${h.fanshu}` : n;
+};
+
+/** 화료 결과를 한 줄로: 론 기준 역 + 쯔모하면 더 붙는 역 + 판·부 */
+function yakuLine(ron: any, tsumo: any): string | null {
+  const base = ron ?? tsumo;
+  if (!base?.hupai?.length) return null;
+  const names: string[] = base.hupai.map(yakuShort);
+  if (ron && tsumo) {
+    for (const h of tsumo.hupai) if (!ron.hupai.some((r: any) => r.name === h.name)) names.push('+' + yakuShort(h));
+  }
+  const size = base.damanguan ? (base.damanguan > 1 ? `${base.damanguan}배 역만` : '역만') : `${base.fanshu}판 ${base.fu}부`;
+  return [...names, size].join(' · ');
 }
 
 export interface WaitInfo {
@@ -61,20 +83,22 @@ function points(sp13: any, tile: string, model: any, me: number, o: WaitOpts) {
     baopai: model.shan?.baopai ?? [],
     lizhi: o.lizhi ? 1 : 0,
   });
-  let ron: number | null = null, tsumo: number | null = null;
+  let r: any = null, t: any = null;
   try {
-    ron = Majiang.Util.hule(sp13, tile + '+', param)?.defen || null;
+    r = Majiang.Util.hule(sp13, tile + '+', param) || null;
   } catch {
-    ron = null;
+    r = null;
   }
   try {
     const sp14 = sp13.clone();
     sp14.zimo(tile);
-    tsumo = Majiang.Util.hule(sp14, null, param)?.defen || null;
+    t = Majiang.Util.hule(sp14, null, param) || null;
   } catch {
-    tsumo = null;
+    t = null;
   }
-  return { ron, tsumo };
+  if (!r?.defen) r = null;
+  if (!t?.defen) t = null;
+  return { ron: r?.defen ?? null, tsumo: t?.defen ?? null, yaku: yakuLine(r, t) };
 }
 
 function analyze(model: any, me: number, sp13: any, extraDiscard: string | null, o: WaitOpts): WaitInfo | null {

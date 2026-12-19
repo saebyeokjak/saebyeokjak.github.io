@@ -792,6 +792,7 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hi
                         <em>{w.ron == null && w.tsumo == null ? '역 없음'
                           : `${w.ron != null && !info?.furiten ? '론 ' + w.ron.toLocaleString() : ''}${w.ron != null && !info?.furiten && w.tsumo != null ? ' · ' : ''}${w.tsumo != null ? '쯔모 ' + w.tsumo.toLocaleString() : ''}`}</em>
                       )}
+                      {settings.showScore && w.yaku && <small class="wp-yaku">{w.yaku}</small>}
                     </span>
                   </span>
                 ))}
