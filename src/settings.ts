@@ -27,6 +27,10 @@ export interface AppSettings extends PlaySettings {
   showDanger: boolean;
   /** 텐파이면 지금 대기 상태(대기패·후리텐·역 없음)를 늘 띄운다 */
   showWaits: boolean;
+  /** 화면 방향: 자동(기기 회전) / 세로 고정 / 가로 고정 */
+  orientation: 'auto' | 'portrait' | 'landscape';
+  /** 세로 화면에서 손패를 바닥에서 얼마나 띄울까 (0 낮게, 1 보통, 2 높게) */
+  handLift: 0 | 1 | 2;
 }
 
 const KEY = 'saebyeokjak.settings';
@@ -47,6 +51,8 @@ const DEFAULTS: AppSettings = {
   showScore: false,
   showDanger: false,
   showWaits: true,
+  orientation: 'auto',
+  handLift: 1,
 };
 
 export function loadSettings(): AppSettings {

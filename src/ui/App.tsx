@@ -18,6 +18,7 @@ import { recordGame } from '../achievements.ts';
 import { RankBadge, RankBar } from './RankBadge.tsx';
 import { loadRank, newRank, applyGame, rankedOpponents, celestialLv, RANK_KEY, type RankState } from '../rank.ts';
 import { GameScreen } from './Game.tsx';
+import { ensureOrientation } from './orientation.ts';
 import { preloadTiles } from './tiles.tsx';
 
 preloadTiles();
@@ -61,6 +62,15 @@ export function App() {
   }, [settings.tileCorners]);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  // 화면 방향 고정: 전체 화면이 풀려 잠금이 사라졌으면 다음 탭에서 다시 잠근다
+  useEffect(() => {
+    const on = (e: Event) => {
+      if ((e.target as Element)?.closest?.('.menu-seg-row')) return; // 방향을 바꾸는 중이면 그쪽에서 처리
+      ensureOrientation(settingsRef.current.orientation);
+    };
+    document.addEventListener('click', on, true);
+    return () => document.removeEventListener('click', on, true);
+  }, []);
 
   const setSettings = (s: AppSettings) => {
     setSettingsState(s);

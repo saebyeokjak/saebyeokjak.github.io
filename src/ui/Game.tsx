@@ -9,6 +9,7 @@ import type { AppSettings } from '../settings.ts';
 import { opponentTags } from '../opponents.ts';
 import { currentWaits, waitsAfterDiscard, shantenText, type Wait, type WaitInfo } from './waits.ts';
 import { playSound, unlockAudio } from './sound.ts';
+import { applyOrientation, canLockOrientation, type OrientationMode } from './orientation.ts';
 import { RankBadge } from './RankBadge.tsx';
 import { STEPS, stepName, loadRank } from '../rank.ts';
 import type { Opponent } from '../engine/session.ts';
@@ -136,7 +137,8 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
   const opp = [1, 2, 3].map((rel) => model.player_id[(me + rel) % 4]);
 
   return (
-    <div class={'game ' + (portrait ? 'portrait' : 'landscape')} onPointerDown={unlockAudio}>
+    <div class={'game ' + (portrait ? 'portrait' : 'landscape')} onPointerDown={unlockAudio}
+      style={{ '--hand-lift': [10, 34, 62][settings.handLift ?? 1] + 'px' }}>
       {portrait && (
         <div class="top-bar">
           {opp.map((id, i) => (
@@ -421,6 +423,7 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hi
   const onDown = (e: PointerEvent) => {
     const slot = (e.target as Element).closest('.hand-slot') as HTMLElement | null;
     if (!slot) return;
+    if (e.pointerType !== 'mouse' && e.clientY > window.innerHeight - 14) return;
     const key = slot.dataset.k!;
     onFocus(slot.dataset.r!.slice(0, 2));
     if (e.pointerType !== 'mouse') showPress(slot, key);
@@ -882,6 +885,19 @@ function Menu({ settings, onSettings, onClose, onHome, onProfile, opps, names, i
   opps: (Opponent | null)[]; names: string[]; icons: string[]; ranked: boolean;
 }) {
   const anyHidden = opps.some((o) => o?.hidden?.length);
+  const [orientNote, setOrientNote] = useState('');
+  const setOrientation = (m: OrientationMode) => {
+    onSettings({ ...settings, orientation: m });
+    setOrientNote('');
+    if (m !== 'auto' && !canLockOrientation()) {
+      setOrientNote('이 기기(브라우저)에서는 화면 방향을 고정할 수 없어요. 기기 화면 회전을 켜고 돌려 주세요.');
+      return;
+    }
+    void applyOrientation(m).then((r) => {
+      if (r === 'unsupported') setOrientNote('이 기기(브라우저)에서는 화면 방향을 고정할 수 없어요. 기기 화면 회전을 켜고 돌려 주세요.');
+      else if (r === 'denied') setOrientNote('브라우저가 전체 화면을 막았어요. 홈 화면에 설치한 앱에서는 바로 고정돼요.');
+    });
+  };
   const toggle = (k: typeof toggleKeys[number]) => onSettings({ ...settings, [k]: !settings[k] });
   const rows: [typeof toggleKeys[number], string][] = [
     ['tileCorners', '패 모서리 숫자 표시'], ['autoHule', '자동 화료'], ['noCall', '울기 안 함 (치·퐁·깡 묻지 않기)'], ['oneTap', '한 번 탭으로 버리기'], ['sound', '효과음'], ['hints', '💡 추천 보기 (연습: 켠 대국은 전적에서 따로)'], ['showShanten', '샹텐 수 보기'], ['showScore', '대기패 점수 미리보기'], ['showDanger', '⚠ 위험패 표시 (연습 · MIAI 모델 필요)'], ['showTsumogiri', '쯔모기리 패 어둡게 표시'], ['showWaits', '텐파이면 내 대기 상태 늘 보기'],
@@ -918,6 +934,23 @@ function Menu({ settings, onSettings, onClose, onHome, onProfile, opps, names, i
           <input type="checkbox" checked={settings.speed === 'fast'}
             onChange={() => onSettings({ ...settings, speed: settings.speed === 'fast' ? 'normal' : 'fast' })} />
         </label>
+        <div class="menu-seg-row">
+          <span>화면 방향</span>
+          <div class="seg">
+            {([['auto', '자동'], ['portrait', '세로'], ['landscape', '가로']] as [OrientationMode, string][]).map(([m, label]) => (
+              <button key={m} class={settings.orientation === m ? 'on' : ''} onClick={() => setOrientation(m)}>{label}</button>
+            ))}
+          </div>
+        </div>
+        {orientNote && <p class="note">{orientNote}</p>}
+        <div class="menu-seg-row">
+          <span>손패 높이 (세로)</span>
+          <div class="seg">
+            {([[0, '낮게'], [1, '보통'], [2, '높게']] as [0 | 1 | 2, string][]).map(([v, label]) => (
+              <button key={v} class={(settings.handLift ?? 1) === v ? 'on' : ''} onClick={() => onSettings({ ...settings, handLift: v })}>{label}</button>
+            ))}
+          </div>
+        </div>
         <button class="secondary menu-profile" onClick={onProfile}>📊 내 전적 · 프로필 보기</button>
         <p class="note">대국은 자동 저장됩니다. 홈으로 나가도 이어할 수 있어요.</p>
         <div class="final-btns">

@@ -758,3 +758,11 @@ body.show-corners .tile:not(.side) .glyph { transform: translate(6%, 7%) scale(0
 /* 대국 중에 겹쳐 보는 프로필 */
 .home.ingame-profile { z-index: 40; }
 .menu-profile { width: 100%; margin: 10px 0 6px; }
+
+/* 세로 화면: 손패를 바닥(제스처 영역)에서 띄운다 */
+.portrait .hand-row { padding-bottom: calc(var(--hand-lift, 34px) + env(safe-area-inset-bottom)); }
+
+/* 메뉴: 화면 방향·손패 위치 */
+.menu-seg-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 2px; border-bottom: 1px solid rgba(255, 255, 255, 0.07); font-size: 16px; }
+.menu-seg-row .seg { flex: none; width: 190px; padding: 3px; }
+.menu-seg-row .seg button { height: 34px; font-size: 14px; }
