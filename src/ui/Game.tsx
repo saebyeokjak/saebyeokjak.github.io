@@ -144,8 +144,12 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
   order.current = { round, tiles: handOrder };
 
   /** 좌하단 빠른 설정. 켜는 순간 지금 묻는 것에도 바로 적용한다 */
-  const quickToggle = (k: 'autoSort' | 'autoHule' | 'noCall') => {
+  const quickToggle = (k: 'autoSort' | 'autoHule' | 'noCall' | 'hints') => {
+    // 추천을 켜면 이 대국은 연습 대국이 된다 (💡 버튼과 같은 안내)
+    if (k === 'hints' && !settings.hints && !session.data.practice
+      && !confirm('추천을 켤까요?\n추천을 켠 대국은 연습 대국으로 기록돼요(업적·기풍진단 등에서 빠져요).')) return;
     const next = { ...settings, [k]: !settings[k] };
+    if (k === 'hints' && next.hints) session.peekHint();
     onSettings(next);
     const p = human.pending;
     if (k === 'autoHule' && next.autoHule && (p?.kind === 'zimo' || p?.kind === 'call') && p.hule) human.respond({ hule: '-' });
@@ -225,7 +229,7 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
               overall={sumEval([pastEval, session.data.eval])} />
           </>
         ) : null}
-        quick={(['autoSort', 'autoHule', 'noCall'] as const).map((k) => ({ k, on: !!settings[k], label: QUICK_LABEL[k], toggle: () => quickToggle(k) }))}
+        quick={(['autoSort', 'autoHule', 'noCall', ...(session.config.ranked ? [] : ['hints'] as const)] as const).map((k) => ({ k, on: !!settings[k], label: QUICK_LABEL[k], toggle: () => quickToggle(k) }))}
       />
 
       {pending?.kind === 'hule' && huleShown !== pending.hule && (
@@ -1159,5 +1163,5 @@ function Menu({ settings, onSettings, onClose, onHome, onProfile, opps, names, i
     </div>
   );
 }
-const QUICK_LABEL = { autoSort: '자동 정렬', autoHule: '자동 화료', noCall: '울기 안 함' } as const;
+const QUICK_LABEL = { autoSort: '자동 정렬', autoHule: '자동 화료', noCall: '울기 안 함', hints: '추천 보기' } as const;
 const toggleKeys = ['tileCorners', 'autoSort', 'autoHule', 'noCall', 'oneTap', 'sound', 'hints', 'showShanten', 'showTsumogiri', 'showScore', 'showDanger', 'showWaits', 'showRating', 'undoButton'] as const;
