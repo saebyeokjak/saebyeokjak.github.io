@@ -82,7 +82,6 @@ export function RatingChip({ e, kyoku, overall }: { e: EvalStats | undefined; ky
       <div class="rating-chip col">
         <div class="rc-row">
           <b>이번 판 {r.rating.toFixed(0)}</b>
-          <span class={'rc-tier ' + ratingBand(r.rating).cls}>({ratingBand(r.rating).name})</span>
           <span>일치 {pct(r.agree)}</span>
           <span class={r.badN ? 'bad' : ''}>악수 {r.badN}</span>
           <em>{r.n}수</em>
@@ -148,13 +147,28 @@ export function KyokuTable({ list }: { list: KyokuEval[] | undefined }) {
         return (
           <div class={'kt-row' + (rated ? '' : ' short')} key={k.key}>
             <span>{k.label}</span>
-            {r ? <span class={'kt-rating ' + band!.cls}>{r.rating.toFixed(0)}</span> : <span>{pct(k.agree / Math.max(1, k.n))}</span>}
+            {r ? <span class={'kt-rating ' + band!.cls}>{r.rating.toFixed(0)} <small>{band!.name.replace(' 수준', '')}</small></span> : <span>{pct(k.agree / Math.max(1, k.n))}</span>}
             {rated && <span>{r ? pct(r.agree) : '–'}</span>}
             {rated && <span class={r?.badN ? 'bad' : ''}>{r ? r.badN : '–'}</span>}
             <span class="dim">{k.n}수</span>
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/** 국 결과창: 이번 국 AI 평가 한 줄 (단위 수준은 국·판 단위로만 보여 준다) */
+export function KyokuRatingLine({ k }: { k: EvalStats | null | undefined }) {
+  const r = ratingOf(k);
+  if (!r) return null;
+  const band = ratingBand(r.rating);
+  return (
+    <div class="kyoku-rating">
+      <span>이번 국 AI 평점</span>
+      <b>{r.rating.toFixed(0)}</b>
+      <span class={'rc-tier ' + band.cls}>({band.name})</span>
+      <em>일치 {pct(r.agree)} · 악수 {r.badN} · {r.n}수</em>
     </div>
   );
 }

@@ -965,3 +965,9 @@ body.show-corners .tile:not(.side) .glyph { transform: translate(6%, 7%) scale(0
 .oif-row span { color: #ffe3b8; font-weight: 700; }
 .rc-tier { font-size: 11px; font-weight: 800; }
 .rc-tier.b5 { color: #4fe3a0; } .rc-tier.b4 { color: #9db8ff; } .rc-tier.b3 { color: #d7a8ff; } .rc-tier.b2 { color: #ffc89a; } .rc-tier.b1 { color: #ff9a9a; }
+.kyoku-rating { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 8px 0 2px; padding: 6px 10px; border-radius: 10px; background: rgba(143, 240, 196, 0.08); font-size: 13px; color: var(--ink-dim); }
+.kyoku-rating b { font-size: 18px; color: #8ff0c4; }
+.kyoku-rating em { font-style: normal; font-size: 11px; flex-basis: 100%; text-align: center; }
+.kt-rating small { font-size: 10px; font-weight: 700; opacity: 0.85; }
+.kt-row { grid-template-columns: 1.4fr 1.2fr 0.7fr 0.6fr 0.6fr; }
+.kt-row.short { grid-template-columns: 1.6fr 1fr 1fr; }

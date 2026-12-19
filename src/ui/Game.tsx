@@ -3,7 +3,7 @@ import Majiang from '@kobalab/majiang-core';
 import { browserStorage, loadHistory, type GameSession } from '../engine/session.ts';
 import { ProfileScreen } from './Profile.tsx';
 import { TopMistakes } from './TopMistakes.tsx';
-import { RatingChip, RatingSummary, LastMove, KyokuTable } from './Rating.tsx';
+import { RatingChip, RatingSummary, LastMove, KyokuTable, KyokuRatingLine } from './Rating.tsx';
 import { sumEval } from '../engine/stats.ts';
 import type { HistoryEntry } from '../engine/session.ts';
 import type { Pending } from '../engine/human.ts';
@@ -139,6 +139,8 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
   }
 
   const round = `${model.zhuangfeng}-${model.jushu}-${model.changbang}`;
+  /** 국 결과창의 이번 국 AI 평가 (옵션을 켰을 때) */
+  const kyokuLine = settings.showRating ? <KyokuRatingLine k={session.data.evalKyoku?.find((k) => k.key === round)} /> : null;
   const sorted = handTiles(model.shoupai[me]);
   const handOrder = settings.autoSort || order.current?.round !== round ? sorted.tiles : keepOrder(order.current.tiles, sorted.tiles);
   order.current = { round, tiles: handOrder };
@@ -248,10 +250,10 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
         <HuleBanner hule={pending.hule} model={model} names={names} icons={icons} me={me} />
       )}
       {pending?.kind === 'hule' && huleShown === pending.hule && (
-        <HuleDialog hule={pending.hule} model={model} names={names} me={me} onOk={() => human.respond()} onUndo={undoable ? tryUndo : undefined} />
+        <HuleDialog hule={pending.hule} model={model} names={names} me={me} onOk={() => human.respond()} onUndo={undoable ? tryUndo : undefined} extra={kyokuLine} />
       )}
       {pending?.kind === 'pingju' && (
-        <PingjuDialog pingju={pending.pingju} model={model} names={names} onOk={() => human.respond()} onUndo={undoable ? tryUndo : undefined} />
+        <PingjuDialog pingju={pending.pingju} model={model} names={names} onOk={() => human.respond()} onUndo={undoable ? tryUndo : undefined} extra={kyokuLine} />
       )}
       {pending?.kind === 'jieju' && (
         <FinalDialog paipu={pending.paipu} names={names} icons={icons} opps={opps} rankChange={session.rankChange} achv={session.newAchievements}
@@ -958,7 +960,7 @@ export function ShoupaiView({ str, w }: { str: string; w: number }) {
   );
 }
 
-function HuleDialog({ hule, model, names, me, onOk, onUndo }: { hule: any; model: any; names: string[]; me: number; onOk: () => void; onUndo?: () => void }) {
+function HuleDialog({ hule, model, names, me, onOk, onUndo, extra }: { hule: any; model: any; names: string[]; me: number; onOk: () => void; onUndo?: () => void; extra?: preact.JSX.Element | null }) {
   const tsumo = hule.baojia == null;
   const tw = Math.min(30, (window.innerWidth * 0.86) / 16);
   const limit = handLimitName(hule.fanshu, hule.fu, hule.damanguan);
@@ -992,6 +994,7 @@ function HuleDialog({ hule, model, names, me, onOk, onUndo }: { hule: any; model
           <b>{fmt(hule.defen)}점</b>
         </div>
         <FenpeiList fenpei={hule.fenpei} model={model} names={names} />
+        {extra}
         {onUndo ? (
           <div class="final-btns">
             <button class="secondary" onClick={onUndo}>↶ 무르기</button>
@@ -1003,7 +1006,7 @@ function HuleDialog({ hule, model, names, me, onOk, onUndo }: { hule: any; model
   );
 }
 
-function PingjuDialog({ pingju, model, names, onOk, onUndo }: { pingju: any; model: any; names: string[]; onOk: () => void; onUndo?: () => void }) {
+function PingjuDialog({ pingju, model, names, onOk, onUndo, extra }: { pingju: any; model: any; names: string[]; onOk: () => void; onUndo?: () => void; extra?: preact.JSX.Element | null }) {
   const tw = Math.min(24, (window.innerWidth * 0.86) / 17);
   return (
     <div class="dialog-back">
@@ -1018,6 +1021,7 @@ function PingjuDialog({ pingju, model, names, onOk, onUndo }: { pingju: any; mod
           ))}
         </div>
         <FenpeiList fenpei={pingju.fenpei} model={model} names={names} />
+        {extra}
         {onUndo ? (
           <div class="final-btns">
             <button class="secondary" onClick={onUndo}>↶ 무르기</button>
