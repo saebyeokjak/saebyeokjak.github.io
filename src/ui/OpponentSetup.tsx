@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 import {
-  DEFAULT_SEAT, HABITS, HABIT_LABEL, LEVELS, LEVEL_DESC, LEVEL_LABEL, MISTAKES, MISTAKE_LABEL,
+  DEFAULT_SEAT, GUARDS, GUARD_LABEL, HABITS, HABIT_LABEL, LEVELS, LEVEL_DESC, LEVEL_LABEL, MISTAKES, MISTAKE_LABEL,
   POWERS, POWER_LABEL, STYLES, STYLE_LABEL, setupSummary, type R, type SeatSetup,
 } from '../opponents.ts';
 
@@ -75,6 +75,10 @@ function SeatEditor({ s, onSet }: { s: SeatSetup; onSet: (p: Partial<SeatSetup>)
     <div class="seat-editor">
       <Choice label="실력" value={s.level} options={LEVELS} names={LEVEL_LABEL} onPick={(v) => onSet({ level: v })}
         hint={s.level === 'random' ? '실력부터 성향·버릇까지 전부 랜덤. 정체는 대국이 끝나면 공개돼요.' : LEVEL_DESC[s.level]} />
+      {s.level === 'beginner' && (
+        <Choice label="리치 수비" value={s.guard ?? 3} options={GUARDS} names={GUARD_LABEL} onPick={(v) => onSet({ guard: v })}
+          hint="약할수록 누가 리치해도 잘 오리지 않고 밀어붙여요(리치에 잘 쏘여 줘요). 강은 kobalab 그대로." />
+      )}
       {s.level === 'mid' && (
         <Choice label="실수" value={s.mistake} options={MISTAKES} names={MISTAKE_LABEL} onPick={(v) => onSet({ mistake: v })} />
       )}

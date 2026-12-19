@@ -1,6 +1,7 @@
 import Majiang from '@kobalab/majiang-core';
 import { mergeCands, topOf, probOf, type Cand } from '../cands.ts';
 import AI from '@kobalab/majiang-ai';
+import { SoftAI } from '../ai/soft-ai.ts';
 import { makeRule, type GameLength } from './rules.ts';
 import { HumanPlayer, type PlaySettings } from './human.ts';
 import LegacyAI from './legacy/player-0004.js';
@@ -26,7 +27,7 @@ interface EvalSlot {
 /** 입문(kobalab 0004) / 초보(kobalab 최신) / 중급(MIAI + 실수) / 고수(MIAI) */
 export type Level = 'intro' | 'beginner' | 'mid' | 'expert';
 export type Style = 'A' | 'B' | 'C';
-export type OpponentField = 'level' | 'mistake' | 'style' | 'habit' | 'power';
+export type OpponentField = 'level' | 'mistake' | 'style' | 'habit' | 'power' | 'guard';
 
 export interface Opponent {
   name: string;
@@ -38,11 +39,15 @@ export interface Opponent {
   style?: Style;
   habit?: Habit;
   power?: 1 | 2 | 3;
+  /** 초보 리치 수비: 1 약 / 2 보통 / 3 강(kobalab 그대로, 기본) */
+  guard?: 1 | 2 | 3;
   /** 랜덤으로 정해져 대국 중엔 가려 둘 항목 */
   hidden?: OpponentField[];
 }
 
 export const MISTAKE_RATE = { 1: 0.3, 2: 0.18, 3: 0.09 } as const;
+/** 초보 리치 수비: 리치가 들어왔을 때 오리는 확률 */
+export const FOLD_RATE = { 1: 0.2, 2: 0.55, 3: 1 } as const;
 export const usesMiai = (o: Opponent) => o.level === 'mid' || o.level === 'expert';
 
 function createOpponent(o: Opponent, length: GameLength, miai?: MiaiBackend): any {
@@ -56,6 +61,7 @@ function createOpponent(o: Opponent, length: GameLength, miai?: MiaiBackend): an
       eastOnly: length === 'tonpu',
     });
   }
+  if (o.level === 'beginner' && o.guard && o.guard < 3) return new SoftAI(FOLD_RATE[o.guard]);
   return new AI();
 }
 

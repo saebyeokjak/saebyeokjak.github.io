@@ -13,6 +13,8 @@ export interface SeatSetup {
   style: R<Style>;
   habit: R<Habit>;
   power: R<1 | 2 | 3>;
+  /** 초보 리치 수비 (없으면 강 = kobalab 그대로) */
+  guard?: R<1 | 2 | 3>;
 }
 
 export const DEFAULT_SEAT: SeatSetup = { level: 'beginner', mistake: 2, style: 'B', habit: 'none', power: 2 };
@@ -34,6 +36,8 @@ export const STYLE_LABEL: Record<Style, string> = { A: '공격', B: '밸런스',
 export const HABIT_LABEL: Record<Habit, string> = { none: '없음', naki: '울기', riichi: '리치', dama: '다마', value: '고타점' };
 export const POWER_LABEL = { 1: '약', 2: '중', 3: '강' } as const;
 export const MISTAKE_LABEL = { 1: '많음', 2: '보통', 3: '적음' } as const;
+export const GUARDS = [1, 2, 3] as const;
+export const GUARD_LABEL = { 1: '약', 2: '보통', 3: '강' } as const;
 
 const NAME_POOL: { name: string; icon: string }[] = [
   { name: '졸린 부엉이', icon: '🦉' },
@@ -70,6 +74,10 @@ export function resolveSeats(setups: SeatSetup[], prev?: Opponent[]): Opponent[]
     const level = take('level', s.level, LEVELS);
     const o: Opponent = { ...who, level };
     if (level === 'mid') o.mistake = take('mistake', s.level === 'random' ? 'random' : s.mistake, MISTAKES);
+    if (level === 'beginner') {
+      const g = take('guard', s.level === 'random' ? 'random' : s.guard ?? 3, GUARDS);
+      if (g < 3) o.guard = g;
+    }
     if (level === 'mid' || level === 'expert') {
       const any = s.level === 'random';
       o.style = take('style', any ? 'random' : s.style, STYLES);
@@ -87,6 +95,7 @@ export function opponentTags(o: Opponent, reveal: boolean): string[] {
   if (h('level')) return ['?'];
   const tags = [LEVEL_LABEL[o.level]];
   if (o.level === 'mid') tags.push(h('mistake') ? '실수 ?' : '실수 ' + MISTAKE_LABEL[o.mistake ?? 2]);
+  if (o.level === 'beginner' && (o.guard || h('guard'))) tags.push(h('guard') ? '수비 ?' : '수비 ' + GUARD_LABEL[o.guard ?? 3]);
   if (o.level === 'mid' || o.level === 'expert') {
     tags.push(h('style') ? '성향 ?' : STYLE_LABEL[o.style ?? 'B']);
     if (h('habit')) tags.push('버릇 ?');
@@ -103,6 +112,7 @@ export function setupSummary(s: SeatSetup): string {
   if (s.level === 'random') return '🎲 전부 랜덤';
   const parts = [LEVEL_LABEL[s.level]];
   if (s.level === 'mid') parts.push('실수 ' + r(s.mistake, MISTAKE_LABEL[s.mistake as 1]));
+  if (s.level === 'beginner' && s.guard && s.guard !== 3) parts.push('리치 수비 ' + r(s.guard, GUARD_LABEL[s.guard as 1]));
   if (s.level === 'mid' || s.level === 'expert') {
     parts.push(r(s.style, STYLE_LABEL[s.style as Style]));
     if (s.habit === 'random') parts.push('버릇 🎲');

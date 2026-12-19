@@ -127,19 +127,19 @@ export const celestialLv = (r: RankState) => (r.i === TOP ? 1 + Math.floor(r.pts
 
 /**
  * 단계별 상대: 한 단계 오를 때마다 조금씩 세진다.
- * i=입문, b=초보, 1/2/3=중급(실수 많음/보통/적음), e=고수
+ * i=입문, b=초보, w/v=초보(리치 수비 약/보통), 1/2/3=중급(실수 많음/보통/적음), e=고수
  */
 const LINEUP = [
-  'iii', 'iii', 'iib',
-  'ibb', 'bbb', 'bb1',
-  'bb1', 'b11', '112',
+  'iii', 'iii', 'iiw',
+  'iww', 'wwv', 'wvb',
+  'vbb', 'bb1', 'b11',
   '122', '222', '223',
   '233', '33e', '3ee',
   'eee',
 ];
 
 /** 단계별 상대 구성을 짧게: 입문·초보·중급-(실수 많음)·중급·중급+(실수 적음)·고수 */
-const LINEUP_SHORT: Record<string, string> = { i: '입문', b: '초보', '1': '중급-', '2': '중급', '3': '중급+', e: '고수' };
+const LINEUP_SHORT: Record<string, string> = { i: '입문', w: '초보(수비 약)', v: '초보(수비 보통)', b: '초보', '1': '중급-', '2': '중급', '3': '중급+', e: '고수' };
 export const lineupText = (i: number) => LINEUP[i].split('').map((c) => LINEUP_SHORT[c]).join('·');
 
 export function rankedOpponents(i: number): Opponent[] {
@@ -150,10 +150,11 @@ export function rankedOpponents(i: number): Opponent[] {
 export function lineupSeats(i: number): SeatSetup[] {
   const styles: Style[] = ['A', 'B', 'C'];
   const seat = (c: string): SeatSetup => {
-    const level: Level = c === 'i' ? 'intro' : c === 'b' ? 'beginner' : c === 'e' ? 'expert' : 'mid';
+    const level: Level = c === 'i' ? 'intro' : 'bwv'.includes(c) ? 'beginner' : c === 'e' ? 'expert' : 'mid';
     return {
       ...DEFAULT_SEAT,
       level,
+      guard: c === 'w' ? 1 : c === 'v' ? 2 : 3,
       mistake: c === '1' ? 1 : c === '2' ? 2 : 3,
       // 중급·고수는 성향만 랜덤(공개), 버릇은 없음
       style: styles[Math.floor(Math.random() * 3)],
