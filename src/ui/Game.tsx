@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
 import Majiang from '@kobalab/majiang-core';
 import { browserStorage, loadHistory, type GameSession } from '../engine/session.ts';
 import { ProfileScreen } from './Profile.tsx';
 import { TopMistakes } from './TopMistakes.tsx';
-import { RatingChip, RatingSummary } from './Rating.tsx';
+import { RatingChip, RatingSummary, LastMove, KyokuTable } from './Rating.tsx';
+import { sumEval } from '../engine/stats.ts';
 import type { HistoryEntry } from '../engine/session.ts';
 import type { Pending } from '../engine/human.ts';
 import { windName, yakuName, pingjuName, handLimitName } from '../engine/rules.ts';
@@ -123,6 +124,8 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
     return () => clearTimeout(t);
   }, [huleNow]);
 
+  /** 지난 대국들의 AI 평가 합 (대국 중 '전체' 평점용) */
+  const pastEval = useMemo(() => sumEval(loadHistory(browserStorage).map((h) => h.eval)), []);
   /** 자동 정렬을 껐을 때 보이는 손패 순서 (국마다 새로) */
   const order = useRef<{ round: string; tiles: string[] } | null>(null);
   /** 내 버림패 줄의 반폭: 가로 화면 버튼을 그 오른쪽에 둔다 */
@@ -214,7 +217,14 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
         danger={settings.showDanger ? session.danger : null}
         onFocus={setFocus}
         order={handOrder}
-        rating={settings.showRating && !session.config.ranked ? <RatingChip e={session.data.eval} /> : null}
+        rating={settings.showRating && !session.config.ranked ? (
+          <>
+            <LastMove j={session.lastJudge} />
+            <RatingChip e={session.data.eval}
+              kyoku={session.data.evalKyoku?.find((k) => k.key === `${model.zhuangfeng}-${model.jushu}-${model.changbang}`)}
+              overall={sumEval([pastEval, session.data.eval])} />
+          </>
+        ) : null}
         quick={(['autoSort', 'autoHule', 'noCall'] as const).map((k) => ({ k, on: !!settings[k], label: QUICK_LABEL[k], toggle: () => quickToggle(k) }))}
       />
 
@@ -1049,6 +1059,7 @@ function FinalDialog({ paipu, names, icons, opps, rankChange, achv, onNext, onHo
           </div>
         )}
         {entry && <RatingSummary e={entry.eval} />}
+        {entry && <KyokuTable list={entry.evalKyoku} />}
         {entry && <TopMistakes entry={entry} paipu={paipu} onOpen={onScene} compact />}
         <div class="final-btns">
           <button class="secondary" onClick={onHome}>홈으로</button>

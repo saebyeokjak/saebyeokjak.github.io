@@ -922,3 +922,36 @@ body.show-corners .tile:not(.side) .glyph { transform: translate(6%, 7%) scale(0
 .dg-progress > div { height: 100%; background: linear-gradient(90deg, #ffb27a, #c88bff); }
 /* 대기패별 역 (리치 · 삼색 · 도라 1 · +쯔모 · 3판 40부) */
 .wp-yaku { display: block; font-size: 10px; color: #c9cbe8; max-width: 190px; white-space: normal; line-height: 1.25; margin-top: 1px; }
+
+/* 방금 둔 수 평가 · 이번 국/전체 평점 */
+.side-info .last-move { order: 5; }
+.last-move { background: rgba(15, 18, 48, 0.88); border: 1px solid rgba(143, 240, 196, 0.35); border-radius: 10px; padding: 5px 8px; font-size: 12px; color: var(--ink-dim); display: flex; flex-direction: column; gap: 3px; }
+.lm-row { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.lm-row b { color: #fff; font-size: 13px; }
+.lm-row em { font-style: normal; font-size: 11px; }
+.lm-row.sub { font-size: 11px; opacity: 0.9; }
+.lm-label { font-weight: 800; color: #8ff0c4; }
+.lm-verdict { margin-left: auto; font-size: 11px; font-weight: 900; padding: 1px 7px; border-radius: 6px; }
+.lm-verdict.v1 { background: #4fe3a0; color: #0b2a1c; }
+.lm-verdict.v2 { background: #7aa2ff; color: #0b1a3a; }
+.lm-verdict.v3 { background: #ffb27a; color: #2a1020; }
+.lm-verdict.v4 { background: #ff6b7d; color: #2a0b12; }
+.mv { display: inline-flex; align-items: center; gap: 3px; }
+.mv-txt { font-size: 11px; font-weight: 800; padding: 1px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.14); color: #fff; }
+.mv-txt.riichi { background: #d8436a; }
+.mv-txt.call { background: #4a6fe0; }
+.rating-chip.col { flex-direction: column; align-items: flex-start; gap: 2px; }
+.rc-row { display: flex; align-items: baseline; gap: 7px; }
+.rc-row.sub { font-size: 11px; }
+.rc-row.sub b { font-size: 12px; color: #cfe; }
+
+/* 결과창: 국별 평가표 */
+.kyoku-table { margin: 6px 0 4px; padding: 8px 10px; border-radius: 12px; background: rgba(255, 255, 255, 0.06); text-align: left; font-size: 13px; }
+.kt-title { font-weight: 800; font-size: 14px; margin-bottom: 4px; }
+.kt-row { display: grid; grid-template-columns: 1.6fr 0.8fr 0.8fr 0.7fr 0.7fr; gap: 4px; align-items: center; padding: 3px 0; border-top: 1px solid rgba(255, 255, 255, 0.06); }
+.kt-row.head { border-top: none; font-size: 11px; color: var(--ink-dim); font-weight: 700; }
+.kt-row .dim { color: var(--ink-dim); font-size: 12px; }
+.kt-row .bad { color: #ff9a9a; font-weight: 800; }
+.kt-rating { font-weight: 900; }
+.kt-rating.b5 { color: #4fe3a0; } .kt-rating.b4 { color: #9db8ff; } .kt-rating.b3 { color: #d7a8ff; } .kt-rating.b2 { color: #ffc89a; } .kt-rating.b1 { color: #ff9a9a; }
+.kt-row.short { grid-template-columns: 1.6fr 1fr 1fr; }

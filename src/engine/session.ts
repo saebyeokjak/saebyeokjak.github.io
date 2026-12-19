@@ -2,7 +2,7 @@ import Majiang from '@kobalab/majiang-core';
 import { mergeCands, topOf, probOf, type Cand } from '../cands.ts';
 import AI from '@kobalab/majiang-ai';
 import { SoftAI } from '../ai/soft-ai.ts';
-import { makeRule, type GameLength } from './rules.ts';
+import { makeRule, windName, type GameLength } from './rules.ts';
 import { HumanPlayer, type PlaySettings } from './human.ts';
 import LegacyAI from './legacy/player-0004.js';
 import { MiaiPlayer, type Habit, type MiaiBackend } from '../ai/miai-player.ts';
@@ -20,8 +20,34 @@ interface EvalSlot {
   src?: 'miai' | 'kobalab';
   human?: Record<string, string>;
   asked?: boolean;
+  /** 화면에서 물은 종류 (zimo·discard·call …) */
+  askKind?: string | null;
   /** MIAI 후보(같은 수 합침, 확률 순) */
   cands?: Cand[];
+  /** 어느 국의 판단인가 */
+  kyoku?: { key: string; label: string };
+}
+
+/** 국별 AI 평가 */
+export interface KyokuEval extends EvalStats {
+  key: string;
+  /** 예: "동 1국", "남 2국 1본장" */
+  label: string;
+}
+
+/** 방금 둔 수에 대한 AI 판정 */
+export interface MoveJudge {
+  human: Record<string, string> | undefined;
+  /** 1순위와 같은 수 */
+  same: boolean;
+  src: 'miai' | 'kobalab';
+  /** 이하 MIAI 일 때: 내 수 확률, 순위(1부터, 후보에 없으면 0), AI 1순위와 그 확률 */
+  p?: number;
+  rank?: number;
+  best?: Record<string, string> | undefined;
+  bestP?: number;
+  /** 결정 종류: 내 차례(버리기) / 남의 패(울기·패스) */
+  claim: boolean;
 }
 
 /** 입문(kobalab 0004) / 초보(kobalab 최신) / 중급(MIAI + 실수) / 고수(MIAI) */
@@ -92,6 +118,10 @@ export interface SaveData {
   undo?: number[];
   /** 무르기 지점마다 그 직전의 AI 평가 집계 (undo 와 같은 순서). null 은 아직 평가 없음, false 는 모름(예전 저장) */
   undoEval?: (EvalStats | null | false)[];
+  /** 국별 AI 평가 */
+  evalKyoku?: KyokuEval[];
+  /** 무르기 지점마다 그 직전의 국별 평가 (undo 와 같은 순서, false 는 모름) */
+  undoKyoku?: (KyokuEval[] | false)[];
 }
 
 export interface HistoryEntry {
@@ -108,6 +138,8 @@ export interface HistoryEntry {
   ranked?: { before: { i: number; pts: number }; after: { i: number; pts: number }; delta: number; promoted: boolean; demoted: boolean };
   stats?: GameStats;
   eval?: EvalStats;
+  /** 국별 AI 평가 */
+  evalKyoku?: KyokuEval[];
   /** 전체 기록이 IndexedDB 에 저장돼 있다(복기 가능) */
   hasPaipu?: boolean;
 }
@@ -214,6 +246,8 @@ class SeatProxy {
           if ((d.undoEval?.length ?? 0) !== (d.undo?.length ?? 0)) d.undoEval = (d.undo ?? []).map(() => false);
           (d.undo ??= []).push(my);
           (d.undoEval ??= []).push(d.eval ? JSON.parse(JSON.stringify(d.eval)) : null);
+          if ((d.undoKyoku?.length ?? 0) !== d.undo.length - 1) d.undoKyoku = d.undo.slice(0, -1).map(() => false);
+          (d.undoKyoku ??= []).push(JSON.parse(JSON.stringify(d.evalKyoku ?? [])));
         }
         this.session.noteHumanReply(reply);
       }
@@ -252,6 +286,8 @@ export class GameSession {
   /** 추천(연습용): 내 자리를 같이 보는 AI 와 그 AI 의 이번 수 */
   advisor: MiaiPlayer | null = null;
   /** top: 1~3순위, all: 합친 전체 후보(버튼별 확률용) */
+  /** 방금 둔 수에 대한 AI 판정 (대국 중 평점 보기에서 보여 준다) */
+  lastJudge: MoveJudge | null = null;
   hint: { reply: Record<string, string> | undefined; source: 'miai' | 'kobalab'; top?: HintCand[]; all?: HintCand[] } | null = null;
   /** 대국이 끝나 전적에 남긴 항목 (결과 창에서 바로 분석할 때 쓴다) */
   entry: HistoryEntry | null = null;
@@ -376,6 +412,15 @@ export class GameSession {
     }
     // 실력 평가: 이번 메시지에서 내 수와 AI 의 1순위를 비교한다
     const ev: EvalSlot = { counted: false, aiDone: false, humanDone: false, wasRiichi };
+    try {
+      const m = this.human._model;
+      ev.kyoku = {
+        key: `${m.zhuangfeng}-${m.jushu}-${m.changbang}`,
+        label: `${windName(m.zhuangfeng)} ${m.jushu + 1}국${m.changbang ? ` ${m.changbang}본장` : ''}`,
+      };
+    } catch {
+      /* 국 정보가 아직 없으면 판 전체에만 센다 */
+    }
     this.evalCur = ev;
     adv.action(msg, (reply?: Record<string, string>) => {
       if (this.disposed) return;
@@ -423,6 +468,7 @@ export class GameSession {
     ev.human = reply;
     ev.humanDone = true;
     ev.asked = !!this.human.lastAsk;
+    ev.askKind = this.human.lastAsk;
     this.tryEval(ev);
   }
 
@@ -431,25 +477,40 @@ export class GameSession {
     ev.counted = true;
     // 실제로 고를 게 있었던 순간만 센다(리치 후 자동 쯔모기리, 묻지 않고 넘어간 울기 제외)
     if (!ev.aiDecided || !ev.asked || ev.wasRiichi) return;
-    const e = (this.data.eval ??= { n: 0, agree: 0, miai: 0 });
-    e.n++;
     const same = sameDecision(ev.ai, ev.human);
-    if (same) e.agree++;
-    if (ev.src === 'miai') {
-      e.miai++;
-      if (same) e.agreeMiai = (e.agreeMiai ?? 0) + 1;
+    // 후보가 이 결정의 것인지 확인한다: 울기를 물었는데 "패 버리기" 후보면(또는 그 반대) 평가에 쓰지 않는다
+    const claimAsk = ev.askKind === "call";
+    const fits = (x: Cand[]) => (claimAsk ? !x.some((y) => y.reply?.dapai) : !x.some((y) => y.reply?.fulou || !y.reply || !Object.keys(y.reply).length));
+    const c = ev.cands?.length && ev.cands[0].prob > 0 && fits(ev.cands) ? ev.cands : null;
+    const p = c ? probOf(c, ev.human) : 0;
+    const i = c ? c.findIndex((x) => sameDecision(x.reply, ev.human)) : -1;
+    const add = (e: EvalStats) => {
+      e.n++;
+      if (same) e.agree++;
+      if (ev.src === 'miai') {
+        e.miai++;
+        if (same) e.agreeMiai = (e.agreeMiai ?? 0) + 1;
+      }
+      // NAGA·Mortal 처럼 1순위만이 아니라 내 수를 AI 가 얼마나 좋게 봤는지로 매긴다
+      if (c) {
+        e.rated = (e.rated ?? 0) + 1;
+        e.ratio = (e.ratio ?? 0) + Math.min(1, p / c[0].prob);
+        e.prob = (e.prob ?? 0) + p;
+        if (i >= 0 && i < 3) e.top3 = (e.top3 ?? 0) + 1;
+        if (p < BAD_PROB) e.bad = (e.bad ?? 0) + 1;
+      }
+    };
+    add((this.data.eval ??= { n: 0, agree: 0, miai: 0 }));
+    if (ev.kyoku) {
+      const list = (this.data.evalKyoku ??= []);
+      let k = list.find((x) => x.key === ev.kyoku!.key);
+      if (!k) list.push((k = { ...ev.kyoku, n: 0, agree: 0, miai: 0 }));
+      add(k);
     }
-    // NAGA·Mortal 처럼 1순위만이 아니라 내 수를 AI 가 얼마나 좋게 봤는지로 매긴다
-    const c = ev.cands;
-    if (c?.length && c[0].prob > 0) {
-      const p = probOf(c, ev.human);
-      const i = c.findIndex((x) => sameDecision(x.reply, ev.human));
-      e.rated = (e.rated ?? 0) + 1;
-      e.ratio = (e.ratio ?? 0) + Math.min(1, p / c[0].prob);
-      e.prob = (e.prob ?? 0) + p;
-      if (i >= 0 && i < 3) e.top3 = (e.top3 ?? 0) + 1;
-      if (p < BAD_PROB) e.bad = (e.bad ?? 0) + 1;
-    }
+    this.lastJudge = {
+      human: ev.human, same, src: ev.src ?? 'kobalab', claim: claimAsk,
+      ...(c ? { p, rank: i + 1, best: c[0].reply, bestP: c[0].prob } : {}),
+    };
     this.emit();
     this.scheduleSave();
   }
@@ -531,6 +592,7 @@ export class GameSession {
       practice: !!this.data.practice && !this.data.config.ranked,
       stats: analyzePaipu(p),
       eval: this.data.eval,
+      evalKyoku: this.data.evalKyoku,
     };
     Object.assign(entry, this.beforeRecord(entry) ?? {});
     this.entry = entry;
@@ -556,6 +618,7 @@ export class GameSession {
     if (!this.canUndo) return null;
     const d: SaveData = JSON.parse(JSON.stringify(this.data));
     const aligned = d.undoEval?.length === d.undo!.length;
+    const alignedK = d.undoKyoku?.length === d.undo!.length;
     const k = d.undo!.pop()!;
     d.replies = d.replies.map((r) => r.slice(0, k));
     // 무른 수(와 그 뒤 판단)는 AI 평가에서 뺀다
@@ -565,6 +628,10 @@ export class GameSession {
       else if (ev === null) delete d.eval;
       // false(예전 저장이라 모름)면 그대로 둔다
     } else delete d.undoEval;
+    if (alignedK) {
+      const k2 = d.undoKyoku!.pop();
+      if (k2) d.evalKyoku = k2;
+    } else delete d.undoKyoku;
     if (!d.config.ranked) d.practice = true;
     return d;
   }

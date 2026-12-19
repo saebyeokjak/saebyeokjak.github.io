@@ -26,6 +26,8 @@ await new Promise((r) => setTimeout(r, 300));
 console.log('before undo: eval', JSON.stringify(s.data.eval), 'undo', s.data.undo, 'snapshots', JSON.stringify(s.data.undoEval));
 const d = s.undoData()!;
 console.log('after undo:  eval', JSON.stringify(d.eval), 'undo', d.undo);
+console.log('kyoku before', JSON.stringify(s.data.evalKyoku), '-> after', JSON.stringify(d.evalKyoku));
+console.log('last move', JSON.stringify(s.lastJudge));
 const expect = JSON.stringify(s.data.undoEval![s.data.undoEval!.length - 1]);
 console.log(JSON.stringify(d.eval ?? null) === expect ? 'OK: 무른 수의 평가가 빠짐' : 'FAIL');
 s.dispose();
