@@ -39,6 +39,8 @@ export interface AppSettings extends PlaySettings {
   autoSort: boolean;
   /** 대국 중 AI 일치도·평점 보기 (랭크전은 끝난 뒤 결과창에서만) */
   showRating: boolean;
+  /** 대국 중 상대 수준·성향(타입) 보기 */
+  showOppInfo: boolean;
 }
 
 const KEY = 'saebyeokjak.settings';
@@ -65,6 +67,7 @@ const DEFAULTS: AppSettings = {
   undoButton: true,
   autoSort: true,
   showRating: false,
+  showOppInfo: false,
 };
 
 export function loadSettings(): AppSettings {

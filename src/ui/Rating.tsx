@@ -9,13 +9,19 @@ import { Tile } from './tiles.tsx';
 
 const pct = (x: number) => Math.round(x * 100) + '%';
 
-/** 평점 구간 (참고용) */
+/**
+ * 평점 → 이 앱 랭크전 단위 수준 (참고용).
+ * 근거: 상대 AI 를 내 자리에 앉혀 같은 방식으로 잰 평점 (scripts/calibrate-rating.ts, 동풍전 3판씩)
+ *   입문 58.7 · 초보(수비 약) 71.1 · 초보 73.6 · 중급(실수 30%·18%) 96.5
+ * 단위별 상대 구성의 평균: 초심 59~63 · 작사 67~72 · 작걸 73~89 · 작호 이상 96 이상.
+ * 중급부터는 실수가 있어도 밸런스와 거의 같은 수를 둬서 평점으로는 작호·작성·혼천을 가르지 못한다 → "작호 이상".
+ */
 export function ratingBand(r: number): { name: string; cls: string } {
-  if (r >= 90) return { name: 'AI급', cls: 'b5' };
-  if (r >= 82) return { name: '상급', cls: 'b4' };
-  if (r >= 74) return { name: '중상급', cls: 'b3' };
-  if (r >= 65) return { name: '중급', cls: 'b2' };
-  return { name: '연습 중', cls: 'b1' };
+  if (r >= 92) return { name: '작호 이상', cls: 'b5' };
+  if (r >= 73) return { name: '작걸 수준', cls: 'b4' };
+  if (r >= 65) return { name: '작사 수준', cls: 'b3' };
+  if (r >= 55) return { name: '초심 수준', cls: 'b2' };
+  return { name: '입문 수준', cls: 'b1' };
 }
 
 /** 방금 둔 수의 판정 */
@@ -76,6 +82,7 @@ export function RatingChip({ e, kyoku, overall }: { e: EvalStats | undefined; ky
       <div class="rating-chip col">
         <div class="rc-row">
           <b>이번 판 {r.rating.toFixed(0)}</b>
+          <span class={'rc-tier ' + ratingBand(r.rating).cls}>({ratingBand(r.rating).name})</span>
           <span>일치 {pct(r.agree)}</span>
           <span class={r.badN ? 'bad' : ''}>악수 {r.badN}</span>
           <em>{r.n}수</em>
