@@ -35,6 +35,8 @@ export interface AppSettings extends PlaySettings {
   tileSize: 0 | 1 | 2;
   /** 무르기 버튼 보기(쓰면 연습 대국으로 기록) */
   undoButton: boolean;
+  /** 손패 자동 정렬 (끄면 뽑은 패가 정렬되지 않고 손패 끝에 남는다) */
+  autoSort: boolean;
 }
 
 const KEY = 'saebyeokjak.settings';
@@ -59,6 +61,7 @@ const DEFAULTS: AppSettings = {
   handLift: 1,
   tileSize: 1,
   undoButton: true,
+  autoSort: true,
 };
 
 export function loadSettings(): AppSettings {

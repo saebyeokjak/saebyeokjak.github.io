@@ -108,6 +108,30 @@ export function parseMianzi(m: string): { p: string; side: boolean; back: boolea
 }
 
 /** majiang Shoupai 에서 손패(정렬)와 쯔모패를 뽑는다 */
+/**
+ * 자동 정렬을 끈 손패: 전에 보이던 순서를 그대로 두고, 빠진 패는 빼고 새로 들어온 패는 끝에 붙인다.
+ */
+export function keepOrder(prev: string[], tiles: string[]): string[] {
+  const left = new Map<string, number>();
+  for (const p of tiles) left.set(p, (left.get(p) ?? 0) + 1);
+  const out: string[] = [];
+  for (const p of prev) {
+    const n = left.get(p) ?? 0;
+    if (n > 0) {
+      out.push(p);
+      left.set(p, n - 1);
+    }
+  }
+  for (const p of tiles) {
+    const n = left.get(p) ?? 0;
+    if (n > 0) {
+      out.push(p);
+      left.set(p, n - 1);
+    }
+  }
+  return out;
+}
+
 export function handTiles(shoupai: any): { tiles: string[]; zimo: string | null } {
   const tiles: string[] = [];
   const bp = shoupai._bingpai;

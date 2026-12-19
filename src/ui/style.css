@@ -827,3 +827,40 @@ body.show-corners .tile:not(.side) .glyph { transform: translate(6%, 7%) scale(0
 .q-top-item.mine { outline: 2px solid #ffb27a; }
 .q-top-item b { font-size: 11px; }
 .q-top-item em { font-style: normal; font-size: 12px; font-weight: 800; }
+
+/* 좌하단 빠른 설정: 자동 정렬 · 자동 화료 · 울기 안 함 (추천·샹텐 위) */
+.side-info .rec-panel, .side-info .waits-panel { order: 0; }
+.side-info .quick-bar { order: 7; }
+.side-info .shanten-chip { order: 8; }
+.quick-bar { display: flex; gap: 4px; pointer-events: auto; }
+.quick {
+  display: inline-flex; align-items: center; gap: 4px;
+  height: 30px; padding: 0 9px 0 6px; border-radius: 9px;
+  background: rgba(15, 18, 48, 0.82); border: 1px solid rgba(255, 255, 255, 0.2);
+  color: var(--ink-dim); font-size: 12px; font-weight: 800; white-space: nowrap;
+}
+.quick i {
+  font-style: normal; width: 15px; height: 15px; border-radius: 4px; flex: none;
+  border: 1.5px solid rgba(255, 255, 255, 0.45); font-size: 11px; line-height: 12px; text-align: center;
+}
+.quick.on { color: #ffe3b8; border-color: rgba(255, 178, 122, 0.7); }
+.quick.on i { background: #ffb27a; border-color: #ffb27a; color: #2a1020; }
+
+/* 치·퐁·패스 같은 버튼: 화면 안쪽에, 손가락에 맞는 크기로 */
+.act-group { display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap-reverse; }
+.act-group .act {
+  height: clamp(48px, 7.2vmin, 60px);
+  min-width: clamp(76px, 12.5vmin, 104px);
+  padding: 0 clamp(16px, 2.6vmin, 24px);
+  border-radius: 999px;
+  font-size: clamp(17px, 2.7vmin, 22px);
+}
+.act-group .act-pct { font-size: clamp(11px, 1.6vmin, 13px); }
+.portrait .action-row { min-height: 60px; justify-content: center; padding: 4px 10px; }
+.portrait .action-row.has-peek { padding-left: 100px; }
+.portrait .action-row .act.peek { position: absolute; left: 8px; margin: 0; height: 40px; }
+/* 가로: 내 버림패 줄 오른쪽 빈자리 가운데 */
+.landscape .action-row { left: calc(50% + var(--river-half, 120px) + 12px); right: 12px; justify-content: center; bottom: calc(100% + 4px); }
+.landscape .action-row .choose { justify-content: center; }
+/* 세로: 안내 문구는 버튼과 겹치지 않게 버튼 줄 위 오른쪽에 */
+.portrait .action-row .hint, .portrait .action-row .hint.shift { left: auto; right: 12px; top: -20px; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); }

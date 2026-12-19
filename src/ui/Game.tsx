@@ -6,7 +6,7 @@ import { TopMistakes } from './TopMistakes.tsx';
 import type { HistoryEntry } from '../engine/session.ts';
 import type { Pending } from '../engine/human.ts';
 import { windName, yakuName, pingjuName, handLimitName } from '../engine/rules.ts';
-import { Tile, parseMianzi, handTiles, doraState, doraFromIndicator } from './tiles.tsx';
+import { Tile, parseMianzi, handTiles, keepOrder, doraState, doraFromIndicator } from './tiles.tsx';
 import type { AppSettings } from '../settings.ts';
 import { opponentTags } from '../opponents.ts';
 import { currentWaits, waitsAfterDiscard, shantenText, type Wait, type WaitInfo } from './waits.ts';
@@ -122,12 +122,31 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
     return () => clearTimeout(t);
   }, [huleNow]);
 
+  /** 자동 정렬을 껐을 때 보이는 손패 순서 (국마다 새로) */
+  const order = useRef<{ round: string; tiles: string[] } | null>(null);
+  /** 내 버림패 줄의 반폭: 가로 화면 버튼을 그 오른쪽에 둔다 */
+  const [riverHalf, setRiverHalf] = useState(0);
+
   const human = session.human;
   const model = human._model;
   const me: number | undefined = human._menfeng;
   if (me == null || !model.shoupai || model.shoupai.length < 4) {
     return <div class="game loading"><div class="spinner">패를 섞는 중…</div></div>;
   }
+
+  const round = `${model.zhuangfeng}-${model.jushu}-${model.changbang}`;
+  const sorted = handTiles(model.shoupai[me]);
+  const handOrder = settings.autoSort || order.current?.round !== round ? sorted.tiles : keepOrder(order.current.tiles, sorted.tiles);
+  order.current = { round, tiles: handOrder };
+
+  /** 좌하단 빠른 설정. 켜는 순간 지금 묻는 것에도 바로 적용한다 */
+  const quickToggle = (k: 'autoSort' | 'autoHule' | 'noCall') => {
+    const next = { ...settings, [k]: !settings[k] };
+    onSettings(next);
+    const p = human.pending;
+    if (k === 'autoHule' && next.autoHule && (p?.kind === 'zimo' || p?.kind === 'call') && p.hule) human.respond({ hule: '-' });
+    else if (k === 'noCall' && next.noCall && p?.kind === 'call' && !p.hule) human.respond();
+  };
 
   doraState.set = new Set((model.shan?.baopai ?? []).map(doraFromIndicator));
   const names: string[] = session.game.model.player;
@@ -155,7 +174,7 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
 
   return (
     <div class={'game ' + (portrait ? 'portrait' : 'landscape')} onPointerDown={unlockAudio}
-      style={{ '--hand-lift': [10, 34, 62][settings.handLift ?? 1] + 'px' }}>
+      style={{ '--hand-lift': [10, 34, 62][settings.handLift ?? 1] + 'px', '--river-half': (riverHalf || 120) + 'px' }}>
       {portrait && (
         <div class="top-bar">
           {opp.map((id, i) => (
@@ -168,7 +187,8 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
         </div>
       )}
       <BoardWrap model={model} me={me} icons={icons} callout={session.callout} focus={focus} markTsumogiri={settings.showTsumogiri} size={size}
-        claim={pending?.kind === 'call' && (pending.chi.length + pending.peng.length + pending.gang.length) > 0} />
+        claim={pending?.kind === 'call' && (pending.chi.length + pending.peng.length + pending.gang.length) > 0}
+        onRiver={setRiverHalf} />
 
       <button class="menu-btn" onClick={() => setMenu(true)} aria-label="메뉴">☰</button>
       {undoable && !pending?.kind.match(/^(hule|pingju|jieju)$/) && (
@@ -192,6 +212,8 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
         onPeek={() => session.peekHint()}
         danger={settings.showDanger ? session.danger : null}
         onFocus={setFocus}
+        order={handOrder}
+        quick={(['autoSort', 'autoHule', 'noCall'] as const).map((k) => ({ k, on: !!settings[k], label: QUICK_LABEL[k], toggle: () => quickToggle(k) }))}
       />
 
       {pending?.kind === 'hule' && huleShown !== pending.hule && (
@@ -239,7 +261,7 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
 // ------------------------------------------------------------------ 탁자
 
 /** 남은 공간을 재서 그 크기에 맞게 탁자를 그린다 */
-export function BoardWrap(props: { model: any; me: number; icons: string[]; callout: GameSession['callout']; focus: string | null; markTsumogiri: boolean; claim?: boolean; size?: number }) {
+export function BoardWrap(props: { model: any; me: number; icons: string[]; callout: GameSession['callout']; focus: string | null; markTsumogiri: boolean; claim?: boolean; size?: number; onRiver?: (half: number) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<{ W: number; H: number } | null>(null);
   useLayoutEffect(() => {
@@ -257,8 +279,10 @@ export function BoardWrap(props: { model: any; me: number; icons: string[]; call
   );
 }
 
-function Board({ W, H, model, me, icons, callout, focus, markTsumogiri, claim, size = 1 }: {
+function Board({ W, H, model, me, icons, callout, focus, markTsumogiri, claim, size = 1, onRiver }: {
   W: number; H: number; model: any; me: number; icons: string[]; callout: GameSession['callout']; focus: string | null; markTsumogiri: boolean;
+  /** 가운데 상자 반폭(= 내 버림패 줄 반폭)을 알린다 */
+  onRiver?: (half: number) => void;
   /** 치·퐁·깡으로 받을 수 있는 버림패(방금 버린 패)에 테두리 */
   claim?: boolean;
   /** 패 크기 옵션 (0 작게, 1 보통, 2 크게) */
@@ -274,6 +298,7 @@ function Board({ W, H, model, me, icons, callout, focus, markTsumogiri, claim, s
   const tw = Math.min(size === 2 ? 52 : 43, fit(short / 2 - (portrait ? handT : 0)), fit(Math.max(W, H) / 2 - handT)) * (size === 0 ? 0.88 : 1);
   const c = tw * 6;
   const g = c * 0.04;
+  useLayoutEffect(() => { onRiver?.(Math.round(c / 2)); }, [c]);
   const strip = c * 0.17;
   const L = Math.max(W, H);
   const showCallout = callout && Date.now() - callout.at < 1300 ? callout : null;
@@ -401,7 +426,7 @@ function Meld({ m, w, focus }: { m: string; w: number; focus?: string | null }) 
 
 // ------------------------------------------------------------------ 손패와 버튼
 
-function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hint: hintRaw, hintsAlways, canPeek, practice, onPeek, onFocus, danger }: {
+function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hint: hintRaw, hintsAlways, canPeek, practice, onPeek, onFocus, danger, order, quick }: {
   pending: Pending | null; human: any; hw: number; meldW: number; portrait: boolean;
   settings: AppSettings; model: any; me: number;
   /** 계산해 둔 추천(랭크전이면 null). 늘 보기거나 💡 버튼을 눌렀을 때만 보여 준다 */
@@ -414,6 +439,10 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hi
   onPeek: () => void;
   onFocus: (p: string | null) => void;
   danger: Map<string, number> | null;
+  /** 보이는 손패 순서 (자동 정렬을 끄면 정렬되지 않은 순서) */
+  order: string[];
+  /** 좌하단 빠른 설정 버튼 */
+  quick: { k: string; on: boolean; label: string; toggle: () => void }[];
 }) {
   useEffect(() => () => onFocus(null), []);
   /** 이번 턴만 추천 보기 (Controls 는 턴마다 새로 만들어져서 저절로 꺼진다) */
@@ -426,7 +455,8 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hi
   const [press, setPress] = useState<{ key: string; x: number; y: number } | null>(null);
 
   const sp = model.shoupai[me];
-  const { tiles, zimo } = handTiles(sp);
+  const { zimo } = handTiles(sp);
+  const tiles = order;
   const canDiscard = pending && (pending.kind === 'zimo' || pending.kind === 'discard');
   const allowed: string[] = !canDiscard ? [] : riichi && pending!.kind === 'zimo' ? pending!.lizhi : pending!.dapai;
   const slots = [...tiles.map((p, i) => ({ key: 'h' + i, reply: p })), ...(zimo ? [{ key: 'z', reply: zimo + '_' }] : [])];
@@ -711,9 +741,16 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hi
 
   return (
     <div class="controls">
-      {(settings.showShanten || waits || hint || (peekable && !portrait)) && (
+      {(
         <div class="side-info">
           {peekable && !portrait && peekBtn}
+          <div class="quick-bar">
+            {quick.map((q) => (
+              <button key={q.k} class={'quick' + (q.on ? ' on' : '')} aria-pressed={q.on} onClick={q.toggle}>
+                <i>{q.on ? '✓' : ''}</i>{q.label}
+              </button>
+            ))}
+          </div>
           {hint && (
             <div class="rec-panel">
               <div class="wp-title">💡 추천 · {hint.source === 'miai' ? 'MIAI' : 'kobalab'}</div>
@@ -755,7 +792,7 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hi
           <Tile p={pressTile.slice(0, 2)} w={loupeW} />
         </div>
       )}
-      <div class="action-row" style={{ minHeight: 54 + 'px' }}>
+      <div class={'action-row' + (peekable && portrait ? ' has-peek' : '')}>
         {hintText && <div class={'hint' + (peekable ? ' shift' : '')}>{hintText}</div>}
         {peekable && portrait && peekBtn}
         {choose ? (
@@ -769,11 +806,15 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hi
             <button class="act skip" onClick={() => setChoose(null)}>취소</button>
           </div>
         ) : (
-          buttons.map((b) => (
-            <button key={b.label} class={'act ' + b.cls + (hintBtn === b.label ? ' recommend' : '')} onClick={b.act}>
-              {b.label}{btnPct(b.label) != null && <small class="act-pct">{btnPct(b.label)}%</small>}
-            </button>
-          ))
+          buttons.length > 0 && (
+            <div class="act-group">
+              {buttons.map((b) => (
+                <button key={b.label} class={'act ' + b.cls + (hintBtn === b.label ? ' recommend' : '')} onClick={b.act}>
+                  {b.label}{btnPct(b.label) != null && <small class="act-pct">{btnPct(b.label)}%</small>}
+                </button>
+              ))}
+            </div>
+          )
         )}
       </div>
       {portrait && myMelds.length > 0 && (
@@ -1022,7 +1063,7 @@ function Menu({ settings, onSettings, onClose, onHome, onProfile, opps, names, i
   };
   const toggle = (k: typeof toggleKeys[number]) => onSettings({ ...settings, [k]: !settings[k] });
   const rows: [typeof toggleKeys[number], string][] = [
-    ['tileCorners', '패 모서리 숫자 표시'], ['autoHule', '자동 화료'], ['noCall', '울기 안 함 (치·퐁·깡 묻지 않기)'], ['oneTap', '한 번 탭으로 버리기'], ['sound', '효과음'], ['hints', '💡 추천 보기 (연습: 켠 대국은 전적에서 따로)'], ['showShanten', '샹텐 수 보기'], ['showScore', '대기패 점수 미리보기'], ['showDanger', '⚠ 위험패 표시 (연습 · MIAI 모델 필요)'], ['showTsumogiri', '쯔모기리 패 어둡게 표시'], ['showWaits', '텐파이면 내 대기 상태 늘 보기'], ['undoButton', '↶ 무르기 버튼 (연습: 쓴 대국은 전적에서 따로)'],
+    ['tileCorners', '패 모서리 숫자 표시'], ['autoSort', '손패 자동 정렬 (끄면 뽑은 패를 끝에 그대로 둠)'], ['autoHule', '자동 화료'], ['noCall', '울기 안 함 (치·퐁·깡 묻지 않기)'], ['oneTap', '한 번 탭으로 버리기'], ['sound', '효과음'], ['hints', '💡 추천 보기 (연습: 켠 대국은 전적에서 따로)'], ['showShanten', '샹텐 수 보기'], ['showScore', '대기패 점수 미리보기'], ['showDanger', '⚠ 위험패 표시 (연습 · MIAI 모델 필요)'], ['showTsumogiri', '쯔모기리 패 어둡게 표시'], ['showWaits', '텐파이면 내 대기 상태 늘 보기'], ['undoButton', '↶ 무르기 버튼 (연습: 쓴 대국은 전적에서 따로)'],
   ];
   return (
     <div class="dialog-back" onClick={onClose}>
@@ -1091,4 +1132,5 @@ function Menu({ settings, onSettings, onClose, onHome, onProfile, opps, names, i
     </div>
   );
 }
-const toggleKeys = ['tileCorners', 'autoHule', 'noCall', 'oneTap', 'sound', 'hints', 'showShanten', 'showTsumogiri', 'showScore', 'showDanger', 'showWaits', 'undoButton'] as const;
+const QUICK_LABEL = { autoSort: '자동 정렬', autoHule: '자동 화료', noCall: '울기 안 함' } as const;
+const toggleKeys = ['tileCorners', 'autoSort', 'autoHule', 'noCall', 'oneTap', 'sound', 'hints', 'showShanten', 'showTsumogiri', 'showScore', 'showDanger', 'showWaits', 'undoButton'] as const;
