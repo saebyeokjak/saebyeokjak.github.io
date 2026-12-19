@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import {
-  GameSession, browserStorage, loadSave, loadHistory, usesMiai,
+  GameSession, browserStorage, loadSave, loadHistory, usesMiai, SAVE_KEY,
   type GameConfig, type SaveData, type HistoryEntry,
 } from '../engine/session.ts';
 import { LENGTH_LABEL, type GameLength } from '../engine/rules.ts';
@@ -26,6 +26,8 @@ preloadTiles();
 export function App() {
   const [settings, setSettingsState] = useState<AppSettings>(loadSettings);
   const [session, setSession] = useState<GameSession | null>(null);
+  /** 무를 때마다 대국 화면을 새로 그린다 */
+  const [undoCount, setUndoCount] = useState(0);
   const [save, setSave] = useState<SaveData | null>(() => loadSave(browserStorage));
   const [history, setHistory] = useState<HistoryEntry[]>(() => loadHistory(browserStorage));
   const finalChoice = useRef<'next' | 'home'>('next');
@@ -164,11 +166,19 @@ export function App() {
     <>
       {session ? (
         <GameScreen
-          key={session.data.startedAt}
+          key={session.data.startedAt + ':' + undoCount}
           session={session}
           settings={settings}
           onSettings={setSettings}
           onHome={goHome}
+          onUndo={() => {
+            const d = session.undoData();
+            if (!d) return;
+            session.dispose();
+            browserStorage.set(SAVE_KEY, JSON.stringify(d));
+            setUndoCount((n) => n + 1);
+            launch({ saved: d });
+          }}
           onFinalChoice={(c) => { finalChoice.current = c; }}
         />
       ) : view === 'mistakes' ? (

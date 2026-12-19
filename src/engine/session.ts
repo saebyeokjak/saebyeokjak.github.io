@@ -79,6 +79,8 @@ export interface SaveData {
   practice?: boolean;
   /** 진행 중인 실력 평가 집계 */
   eval?: EvalStats;
+  /** 무르기 지점: 내가 직접 고른 타패의 응답 번호(모든 자리의 응답 기록이 이 번호에서 같은 메시지를 가리킨다) */
+  undo?: number[];
 }
 
 export interface HistoryEntry {
@@ -190,7 +192,11 @@ class SeatProxy {
     }
     this.inner.action(msg, (reply?: Record<string, string>) => {
       this.log[my] = reply ?? null;
-      if (this.isHuman) this.session.noteHumanReply(reply);
+      if (this.isHuman) {
+        const ask = this.session.human.lastAsk;
+        if (reply?.dapai && (ask === 'zimo' || ask === 'discard')) (this.session.data.undo ??= []).push(my);
+        this.session.noteHumanReply(reply);
+      }
       this.session.scheduleSave();
       // 사람처럼 생각하는 시간: 계산이 일찍 끝나도 조금 기다렸다 낸다
       const wait = think - (Date.now() - start);
@@ -490,6 +496,25 @@ export class GameSession {
 
   private finish(paipu: any) {
     this.onFinish(paipu);
+  }
+
+  /** 무를 수 있는가: 랭크전이 아니고, 끝나지 않았고, 내가 직접 버린 패가 있다 */
+  get canUndo() {
+    return !this.data.config.ranked && !this.ended && !!this.data.undo?.length;
+  }
+
+  /**
+   * 마지막으로 직접 버린 패 직전으로 되돌린 저장 데이터. 이걸로 새 세션을 만들면 그 순간부터 다시 둔다.
+   * 엔진은 메시지를 네 자리 모두에 보내므로 네 자리의 응답 기록을 같은 번호에서 자르면 된다.
+   * 무르기를 쓴 대국은 연습 대국이 된다.
+   */
+  undoData(): SaveData | null {
+    if (!this.canUndo) return null;
+    const d: SaveData = JSON.parse(JSON.stringify(this.data));
+    const k = d.undo!.pop()!;
+    d.replies = d.replies.map((r) => r.slice(0, k));
+    d.practice = true;
+    return d;
   }
 
   /** 대국을 멈춘다(홈으로 나갈 때). 저장은 그대로 남는다. */

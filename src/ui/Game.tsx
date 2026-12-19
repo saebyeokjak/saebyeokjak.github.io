@@ -68,9 +68,11 @@ interface Props {
   onSettings: (s: AppSettings) => void;
   onHome: () => void;
   onFinalChoice: (c: 'next' | 'home') => void;
+  /** 연습: 마지막으로 직접 버린 패 직전으로 되돌린다 */
+  onUndo: () => void;
 }
 
-export function GameScreen({ session, settings, onSettings, onHome, onFinalChoice }: Props) {
+export function GameScreen({ session, settings, onSettings, onHome, onFinalChoice, onUndo }: Props) {
   const [, force] = useReducer((x: number) => x + 1, 0);
   useEffect(() => {
     let raf = 0;
@@ -132,7 +134,13 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
 
   // ---- 크기 계산 ----
   const { w, h, portrait } = layout;
-  const hw = portrait ? Math.min((w - 10) / 14.9, 46) : Math.min((w - 24) / 19, h * 0.13, 54);
+  // 패 크기 옵션. 세로 화면은 손패 14장이 폭을 거의 채워서 '크게'는 여백을 줄인 만큼만 커진다.
+  const size = settings.tileSize ?? 1;
+  const myMeldUnits = (model.shoupai[me]?._fulou ?? []).reduce((a: number, m: string) => a + m.replace(/[^\d]/g, '').length * 0.8 + 0.6, 0);
+  const hw = portrait
+    ? size === 2 ? Math.min((w - 22) / 14.3, 56) : Math.min((w - 10) / 14.9, 46) * (size === 0 ? 0.84 : 1)
+    : size === 2 ? Math.min((w - 34) / (15 + myMeldUnits), h * 0.155, 66)
+    : Math.min((w - 24) / 19, h * 0.13, 54) * (size === 0 ? 0.84 : 1);
   const meldW = portrait ? hw * 0.72 : hw * 0.8;
   const opp = [1, 2, 3].map((rel) => model.player_id[(me + rel) % 4]);
 
@@ -150,10 +158,16 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
           ))}
         </div>
       )}
-      <BoardWrap model={model} me={me} icons={icons} callout={session.callout} focus={focus} markTsumogiri={settings.showTsumogiri}
+      <BoardWrap model={model} me={me} icons={icons} callout={session.callout} focus={focus} markTsumogiri={settings.showTsumogiri} size={size}
         claim={pending?.kind === 'call' && (pending.chi.length + pending.peng.length + pending.gang.length) > 0} />
 
       <button class="menu-btn" onClick={() => setMenu(true)} aria-label="메뉴">☰</button>
+      {settings.undoButton && session.canUndo && !pending?.kind.match(/^(hule|pingju|jieju)$/) && (
+        <button class="undo-btn" aria-label="무르기" onClick={() => {
+          if (!session.data.practice && !confirm('한 수 무를까요?\n무르기를 쓰면 이 대국은 연습 대국으로 기록돼요(업적·기풍진단 등에서 빠져요).')) return;
+          onUndo();
+        }}>↶ 무르기</button>
+      )}
 
       <Controls
         key={pending ? pending.kind + model.shan?.paishu : 'none'}
@@ -213,7 +227,7 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
 // ------------------------------------------------------------------ 탁자
 
 /** 남은 공간을 재서 그 크기에 맞게 탁자를 그린다 */
-export function BoardWrap(props: { model: any; me: number; icons: string[]; callout: GameSession['callout']; focus: string | null; markTsumogiri: boolean; claim?: boolean }) {
+export function BoardWrap(props: { model: any; me: number; icons: string[]; callout: GameSession['callout']; focus: string | null; markTsumogiri: boolean; claim?: boolean; size?: number }) {
   const ref = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<{ W: number; H: number } | null>(null);
   useLayoutEffect(() => {
@@ -231,10 +245,12 @@ export function BoardWrap(props: { model: any; me: number; icons: string[]; call
   );
 }
 
-function Board({ W, H, model, me, icons, callout, focus, markTsumogiri, claim }: {
+function Board({ W, H, model, me, icons, callout, focus, markTsumogiri, claim, size = 1 }: {
   W: number; H: number; model: any; me: number; icons: string[]; callout: GameSession['callout']; focus: string | null; markTsumogiri: boolean;
   /** 치·퐁·깡으로 받을 수 있는 버림패(방금 버린 패)에 테두리 */
   claim?: boolean;
+  /** 패 크기 옵션 (0 작게, 1 보통, 2 크게) */
+  size?: number;
 }) {
   // 가운데 상자 c, 버림패 한 장 폭 tw. 짧은 쪽 방향으로 상자 + 버림패 3줄이 들어가야 한다.
   const short = Math.min(W, H);
@@ -243,7 +259,7 @@ function Board({ W, H, model, me, icons, callout, focus, markTsumogiri, claim }:
   const handT = Math.max(18, Math.min(32, short * 0.07));
   // 가운데 상자(버림패 6장 폭) + 버림패 3줄 + 손패 줄이 반쪽 폭에 들어가야 한다
   const fit = (half: number) => (half - 14) / 7.1;
-  const tw = Math.min(43, fit(short / 2 - (portrait ? handT : 0)), fit(Math.max(W, H) / 2 - handT));
+  const tw = Math.min(size === 2 ? 52 : 43, fit(short / 2 - (portrait ? handT : 0)), fit(Math.max(W, H) / 2 - handT)) * (size === 0 ? 0.88 : 1);
   const c = tw * 6;
   const g = c * 0.04;
   const strip = c * 0.17;
@@ -900,7 +916,7 @@ function Menu({ settings, onSettings, onClose, onHome, onProfile, opps, names, i
   };
   const toggle = (k: typeof toggleKeys[number]) => onSettings({ ...settings, [k]: !settings[k] });
   const rows: [typeof toggleKeys[number], string][] = [
-    ['tileCorners', '패 모서리 숫자 표시'], ['autoHule', '자동 화료'], ['noCall', '울기 안 함 (치·퐁·깡 묻지 않기)'], ['oneTap', '한 번 탭으로 버리기'], ['sound', '효과음'], ['hints', '💡 추천 보기 (연습: 켠 대국은 전적에서 따로)'], ['showShanten', '샹텐 수 보기'], ['showScore', '대기패 점수 미리보기'], ['showDanger', '⚠ 위험패 표시 (연습 · MIAI 모델 필요)'], ['showTsumogiri', '쯔모기리 패 어둡게 표시'], ['showWaits', '텐파이면 내 대기 상태 늘 보기'],
+    ['tileCorners', '패 모서리 숫자 표시'], ['autoHule', '자동 화료'], ['noCall', '울기 안 함 (치·퐁·깡 묻지 않기)'], ['oneTap', '한 번 탭으로 버리기'], ['sound', '효과음'], ['hints', '💡 추천 보기 (연습: 켠 대국은 전적에서 따로)'], ['showShanten', '샹텐 수 보기'], ['showScore', '대기패 점수 미리보기'], ['showDanger', '⚠ 위험패 표시 (연습 · MIAI 모델 필요)'], ['showTsumogiri', '쯔모기리 패 어둡게 표시'], ['showWaits', '텐파이면 내 대기 상태 늘 보기'], ['undoButton', '↶ 무르기 버튼 (연습: 쓴 대국은 전적에서 따로)'],
   ];
   return (
     <div class="dialog-back" onClick={onClose}>
@@ -924,9 +940,9 @@ function Menu({ settings, onSettings, onClose, onHome, onProfile, opps, names, i
         <div class="d-title"><span class="how">설정</span></div>
         {rows.map(([k, label]) => (
           <label class="switch-row" key={k}>
-            <span>{label}{ranked && (k === 'hints' || k === 'showDanger') ? ' — 랭크전에서는 꺼져 있어요' : ''}</span>
-            <input type="checkbox" checked={settings[k] && !(ranked && (k === 'hints' || k === 'showDanger'))}
-              disabled={ranked && (k === 'hints' || k === 'showDanger')} onChange={() => toggle(k)} />
+            <span>{label}{ranked && (k === 'hints' || k === 'showDanger' || k === 'undoButton') ? ' — 랭크전에서는 꺼져 있어요' : ''}</span>
+            <input type="checkbox" checked={settings[k] && !(ranked && (k === 'hints' || k === 'showDanger' || k === 'undoButton'))}
+              disabled={ranked && (k === 'hints' || k === 'showDanger' || k === 'undoButton')} onChange={() => toggle(k)} />
           </label>
         ))}
         <label class="switch-row">
@@ -943,6 +959,14 @@ function Menu({ settings, onSettings, onClose, onHome, onProfile, opps, names, i
           </div>
         </div>
         {orientNote && <p class="note">{orientNote}</p>}
+        <div class="menu-seg-row">
+          <span>패 크기</span>
+          <div class="seg">
+            {([[0, '작게'], [1, '보통'], [2, '크게']] as [0 | 1 | 2, string][]).map(([v, label]) => (
+              <button key={v} class={(settings.tileSize ?? 1) === v ? 'on' : ''} onClick={() => onSettings({ ...settings, tileSize: v })}>{label}</button>
+            ))}
+          </div>
+        </div>
         <div class="menu-seg-row">
           <span>손패 높이 (세로)</span>
           <div class="seg">
@@ -961,4 +985,4 @@ function Menu({ settings, onSettings, onClose, onHome, onProfile, opps, names, i
     </div>
   );
 }
-const toggleKeys = ['tileCorners', 'autoHule', 'noCall', 'oneTap', 'sound', 'hints', 'showShanten', 'showTsumogiri', 'showScore', 'showDanger', 'showWaits'] as const;
+const toggleKeys = ['tileCorners', 'autoHule', 'noCall', 'oneTap', 'sound', 'hints', 'showShanten', 'showTsumogiri', 'showScore', 'showDanger', 'showWaits', 'undoButton'] as const;

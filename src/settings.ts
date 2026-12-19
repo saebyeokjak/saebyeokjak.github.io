@@ -31,6 +31,10 @@ export interface AppSettings extends PlaySettings {
   orientation: 'auto' | 'portrait' | 'landscape';
   /** 세로 화면에서 손패를 바닥에서 얼마나 띄울까 (0 낮게, 1 보통, 2 높게) */
   handLift: 0 | 1 | 2;
+  /** 패 크기 (0 작게, 1 보통, 2 크게) */
+  tileSize: 0 | 1 | 2;
+  /** 무르기 버튼 보기(쓰면 연습 대국으로 기록) */
+  undoButton: boolean;
 }
 
 const KEY = 'saebyeokjak.settings';
@@ -53,6 +57,8 @@ const DEFAULTS: AppSettings = {
   showWaits: true,
   orientation: 'auto',
   handLift: 1,
+  tileSize: 1,
+  undoButton: true,
 };
 
 export function loadSettings(): AppSettings {

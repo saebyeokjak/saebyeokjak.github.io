@@ -766,3 +766,12 @@ body.show-corners .tile:not(.side) .glyph { transform: translate(6%, 7%) scale(0
 .menu-seg-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 2px; border-bottom: 1px solid rgba(255, 255, 255, 0.07); font-size: 16px; }
 .menu-seg-row .seg { flex: none; width: 190px; padding: 3px; }
 .menu-seg-row .seg button { height: 34px; font-size: 14px; }
+
+/* 무르기 (연습) */
+.undo-btn {
+  position: absolute; z-index: 5;
+  top: calc(env(safe-area-inset-top) + 6px); right: calc(env(safe-area-inset-right) + 52px);
+  height: 40px; padding: 0 12px; border-radius: 12px;
+  background: rgba(15, 18, 48, 0.7); font-size: 14px; font-weight: 800; color: #ffe3b8;
+}
+.portrait .top-bar { padding-right: 150px; }
