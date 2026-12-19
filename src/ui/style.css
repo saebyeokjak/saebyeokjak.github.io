@@ -899,3 +899,10 @@ body.show-corners .tile:not(.side) .glyph { transform: translate(6%, 7%) scale(0
 .rr-rating { display: block; white-space: nowrap; font-style: normal; color: #8ff0c4; font-size: 0.9em; }
 .achv-head { display: flex; align-items: center; justify-content: space-between; }
 .achv-head .link-btn { font-size: 13px; }
+
+/* 자유 대국: 랭크전 단위처럼 상대 맞추기 */
+.rank-preset { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: var(--ink-dim); }
+.rank-preset span { flex: none; }
+.rank-preset select { flex: 1; min-width: 0; height: 36px; border-radius: 10px; padding: 0 8px; background: rgba(255, 255, 255, 0.08); color: var(--ink); border: 1px solid rgba(255, 255, 255, 0.16); font-size: 14px; font-weight: 700; }
+.rank-preset select option { background: #1b1f4a; color: #fff; }
+.preset-note { font-size: 12px; color: #ffe3b8; }

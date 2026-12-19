@@ -138,7 +138,16 @@ const LINEUP = [
   'eee',
 ];
 
+/** 단계별 상대 구성을 짧게: 입문·초보·중급-(실수 많음)·중급·중급+(실수 적음)·고수 */
+const LINEUP_SHORT: Record<string, string> = { i: '입문', b: '초보', '1': '중급-', '2': '중급', '3': '중급+', e: '고수' };
+export const lineupText = (i: number) => LINEUP[i].split('').map((c) => LINEUP_SHORT[c]).join('·');
+
 export function rankedOpponents(i: number): Opponent[] {
+  return resolveSeats(lineupSeats(i));
+}
+
+/** 그 단계 랭크전과 같은 상대 세 자리 (자유 대국에서도 고를 수 있게) */
+export function lineupSeats(i: number): SeatSetup[] {
   const styles: Style[] = ['A', 'B', 'C'];
   const seat = (c: string): SeatSetup => {
     const level: Level = c === 'i' ? 'intro' : c === 'b' ? 'beginner' : c === 'e' ? 'expert' : 'mid';
@@ -152,8 +161,7 @@ export function rankedOpponents(i: number): Opponent[] {
     };
   };
   // 자리 배치도 섞는다
-  const seats = LINEUP[i].split('').map(seat).sort(() => Math.random() - 0.5);
-  return resolveSeats(seats);
+  return LINEUP[i].split('').map(seat).sort(() => Math.random() - 0.5);
 }
 
 /** 배지 색 구분용 */

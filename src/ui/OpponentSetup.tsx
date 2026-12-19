@@ -4,13 +4,17 @@ import {
   POWERS, POWER_LABEL, STYLES, STYLE_LABEL, setupSummary, type R, type SeatSetup,
 } from '../opponents.ts';
 
+import { STEPS, stepName, lineupText, lineupSeats } from '../rank.ts';
+
 const SEAT_NAME = ['하가 (오른쪽)', '대면 (맞은편)', '상가 (왼쪽)'];
 
 /** 세 자리 상대 설정. 줄을 누르면 그 자리 편집이 펼쳐진다. */
 export function OpponentSetup({ seats, onChange }: { seats: SeatSetup[]; onChange: (s: SeatSetup[]) => void }) {
   const [open, setOpen] = useState<number | null>(null);
-  const set = (i: number, patch: Partial<SeatSetup>) => onChange(seats.map((s, j) => (j === i ? { ...s, ...patch } : s)));
-  const all = (s: SeatSetup) => onChange([s, s, s]);
+  /** 랭크전 단위처럼 맞춘 구성 (직접 바꾸면 풀린다) */
+  const [preset, setPreset] = useState(-1);
+  const set = (i: number, patch: Partial<SeatSetup>) => { setPreset(-1); onChange(seats.map((s, j) => (j === i ? { ...s, ...patch } : s))); };
+  const all = (s: SeatSetup) => { setPreset(-1); onChange([s, s, s]); };
 
   return (
     <div class="opp-setup">
@@ -19,6 +23,20 @@ export function OpponentSetup({ seats, onChange }: { seats: SeatSetup[]; onChang
         <button onClick={() => all({ ...DEFAULT_SEAT, level: 'expert' })}>모두 고수</button>
         <button onClick={() => all({ level: 'random', mistake: 'random', style: 'random', habit: 'random', power: 'random' })}>모두 🎲</button>
       </div>
+      <label class="rank-preset">
+        <span>랭크전 단위처럼</span>
+        <select value={preset} onChange={(e) => {
+          const i = Number((e.target as HTMLSelectElement).value);
+          if (i < 0) return;
+          setOpen(null);
+          onChange(lineupSeats(i));
+          setPreset(i);
+        }}>
+          <option value={-1}>단위 고르기…</option>
+          {STEPS.map((_, i) => <option key={i} value={i}>{stepName(i)} — {lineupText(i)}</option>)}
+        </select>
+      </label>
+      {preset >= 0 && <div class="preset-note">{stepName(preset)} 랭크전과 같은 상대예요 (성향·자리는 무작위). 랭크 포인트는 오르내리지 않아요.</div>}
       {seats.map((s, i) => (
         <div class={'seat-card' + (open === i ? ' open' : '')} key={i}>
           <button class="seat-head" onClick={() => setOpen(open === i ? null : i)}>
