@@ -971,3 +971,23 @@ body.show-corners .tile:not(.side) .glyph { transform: translate(6%, 7%) scale(0
 .kt-rating small { font-size: 10px; font-weight: 700; opacity: 0.85; }
 .kt-row { grid-template-columns: 1.4fr 1.2fr 0.7fr 0.6fr 0.6fr; }
 .kt-row.short { grid-template-columns: 1.6fr 1fr 1fr; }
+
+/* 대기 현황판: 누르면 접히고, 작은 칩을 누르면 다시 펼친다 */
+.side-info .waits-panel { pointer-events: auto; cursor: pointer; }
+.wp-sum small { font-size: 10px; font-weight: 600; color: var(--ink-dim); }
+.side-info .waits-chip { order: 0; pointer-events: auto; }
+.waits-chip { height: 28px; padding: 0 10px; border-radius: 9px; background: rgba(15, 18, 48, 0.88); border: 1px solid rgba(255, 178, 122, 0.55); color: #ffb27a; font-size: 12px; font-weight: 800; white-space: nowrap; }
+.waits-chip i { font-style: normal; color: #ffe3b8; }
+
+/* 가로·세로 전환 버튼 (방향을 고정할 수 있는 기기에서만) */
+.rotate-btn {
+  position: absolute; z-index: 5;
+  top: calc(env(safe-area-inset-top) + 52px); right: calc(env(safe-area-inset-right) + 6px);
+  height: 34px; padding: 0 9px; border-radius: 11px;
+  background: rgba(15, 18, 48, 0.7); font-size: 12px; font-weight: 800; color: #ffe3b8; white-space: nowrap;
+}
+.rot-note {
+  position: absolute; z-index: 30; left: 50%; top: 30%; transform: translateX(-50%);
+  max-width: 80vw; padding: 8px 12px; border-radius: 10px; background: rgba(15, 18, 48, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.2); font-size: 13px; color: var(--ink); text-align: center;
+}

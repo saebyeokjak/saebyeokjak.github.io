@@ -2,23 +2,28 @@
  * 결정적 실수 TOP 3: 대국을 MIAI 밸런스로만 빠르게 분석해서, 밸런스 1순위와 내 수의 확률 차이가 큰 장면 셋을 보여 준다.
  * 누르면 그 장면의 복기로 간다. 분석 결과는 복기와 같이 저장돼서 복기 화면에서 다시 계산하지 않는다.
  */
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { HistoryEntry } from '../engine/session.ts';
 import { loadPaipu, loadReview } from '../engine/paipu-store.ts';
 import { miaiHost, modelCached, MODEL_MB } from '../ai/miai-host.ts';
 import { botsIn, describe, keyMistakes, sceneLabel, type KeyMistake, type ReviewData } from '../review.ts';
 import { runReview } from '../review-runner.ts';
 
-type Phase = 'check' | 'need' | 'running' | 'done' | 'error';
+type Phase = 'check' | 'idle' | 'need' | 'running' | 'done' | 'error';
 
-export function TopMistakes({ entry, paipu: given, onOpen, compact }: {
+export function TopMistakes({ entry, paipu: given, onOpen, compact, manual }: {
   entry: HistoryEntry;
   /** 방금 끝난 대국이면 기록을 바로 넘긴다(저장이 끝나기 전일 수 있다) */
   paipu?: any;
   onOpen: (scene: { k: number; i: number }) => void;
   /** 결과 창 안: 제목을 작게 */
   compact?: boolean;
+  /** 결과 창: 저장된 분석이 없으면 누를 때만 분석한다(휴대폰에서 대국 전체 분석은 무겁다) */
+  manual?: boolean;
 }) {
+  /** 창이 닫히면 분석을 멈춘다: 다음 판과 같이 돌면 휴대폰이 느려진다 */
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
   const [phase, setPhase] = useState<Phase>('check');
   const [progress, setProgress] = useState(0);
   const [paipu, setPaipu] = useState<any>(given ?? null);
@@ -29,10 +34,15 @@ export function TopMistakes({ entry, paipu: given, onOpen, compact }: {
     setPhase('running');
     setProgress(0);
     try {
-      const data = await runReview(entry, p, setProgress, ['B']);
+      const data = await runReview(entry, p, (x) => {
+        if (!alive.current) throw new Error('stopped');
+        setProgress(x);
+      }, ['B']);
+      if (!alive.current) return;
       setTop(keyMistakes(data));
       setPhase('done');
     } catch (e) {
+      if (!alive.current) return;
       setErr(e instanceof Error ? e.message : String(e));
       setPhase('error');
     }
@@ -54,6 +64,8 @@ export function TopMistakes({ entry, paipu: given, onOpen, compact }: {
       if (cached?.v === 1 && botsIn(cached).includes('B')) {
         setTop(keyMistakes(cached));
         setPhase('done');
+      } else if (manual) {
+        setPhase('idle');
       } else if (miaiHost.state.status === 'ready' || (await modelCached())) {
         if (alive) run(p);
       } else if (alive) setPhase('need');
@@ -65,6 +77,15 @@ export function TopMistakes({ entry, paipu: given, onOpen, compact }: {
     <div class={'top-mk' + (compact ? ' compact' : '')}>
       <div class="tm-title">🎯 결정적 실수 TOP 3 <small>MIAI 밸런스 기준</small></div>
       {phase === 'check' && <p class="note">기록을 불러오는 중…</p>}
+      {phase === 'idle' && (
+        <>
+          <p class="note">MIAI로 대국 전체를 다시 봐서 아쉬운 수 셋을 찾아요. 휴대폰에서는 시간이 좀 걸려요.</p>
+          <button class="secondary" onClick={async () => {
+            if (miaiHost.state.status === 'ready' || (await modelCached())) run(paipu);
+            else setPhase('need');
+          }}>분석하기</button>
+        </>
+      )}
       {phase === 'need' && (
         <>
           <p class="note">MIAI 모델(약 {MODEL_MB}MB)을 한 번 받아야 분석할 수 있어요.</p>

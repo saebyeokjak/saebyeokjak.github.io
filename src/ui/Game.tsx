@@ -130,6 +130,15 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
   const order = useRef<{ round: string; tiles: string[] } | null>(null);
   /** 내 버림패 줄의 반폭: 가로 화면 버튼을 그 오른쪽에 둔다 */
   const [riverHalf, setRiverHalf] = useState(0);
+  /** 대기 현황판을 접어 둠 */
+  const [waitsFolded, setWaitsFolded] = useState(false);
+  /** 가로·세로 전환 버튼이 실패했을 때 잠깐 보이는 안내 */
+  const [rotNote, setRotNote] = useState('');
+  useEffect(() => {
+    if (!rotNote) return;
+    const t = setTimeout(() => setRotNote(''), 3500);
+    return () => clearTimeout(t);
+  }, [rotNote]);
 
   const human = session.human;
   const model = human._model;
@@ -172,6 +181,15 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
 
   // ---- 크기 계산 ----
   const { w, h, portrait } = layout;
+  /** 누르면 지금과 반대 방향으로 고정한다 (메뉴의 화면 방향 설정도 같이 바뀐다) */
+  const rotate = () => {
+    const m: OrientationMode = portrait ? 'landscape' : 'portrait';
+    onSettings({ ...settings, orientation: m });
+    void applyOrientation(m).then((r) => {
+      if (r === 'unsupported') setRotNote('이 기기에서는 화면을 돌릴 수 없어요. 기기 화면 회전을 켜고 돌려 주세요.');
+      else if (r === 'denied') setRotNote('브라우저가 막았어요. 한 번 더 눌러 주세요.');
+    });
+  };
   // 패 크기 옵션. 세로 화면은 손패 14장이 폭을 거의 채워서 '크게'는 여백을 줄인 만큼만 커진다.
   const size = settings.tileSize ?? 1;
   const myMeldUnits = (model.shoupai[me]?._fulou ?? []).reduce((a: number, m: string) => a + m.replace(/[^\d]/g, '').length * 0.8 + 0.6, 0);
@@ -213,6 +231,11 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
         onRiver={setRiverHalf} />
 
       <button class="menu-btn" onClick={() => setMenu(true)} aria-label="메뉴">☰</button>
+      {canLockOrientation() && (
+        <button class="rotate-btn" onClick={rotate} aria-label={portrait ? '가로로 돌리기' : '세로로 돌리기'}
+          title={portrait ? '가로로 돌리기' : '세로로 돌리기'}>{portrait ? '⟳ 가로' : '⟳ 세로'}</button>
+      )}
+      {rotNote && <div class="rot-note">{rotNote}</div>}
       {undoable && !pending?.kind.match(/^(hule|pingju|jieju)$/) && (
         <button class="undo-btn" aria-label="무르기" onClick={tryUndo}>↶ 무르기</button>
       )}
@@ -235,6 +258,8 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
         danger={settings.showDanger ? session.danger : null}
         onFocus={setFocus}
         order={handOrder}
+        waitsFolded={waitsFolded}
+        onFoldWaits={setWaitsFolded}
         rating={settings.showRating ? (
           <>
             <LastMove j={session.lastJudge} />
@@ -465,7 +490,7 @@ function Meld({ m, w, focus }: { m: string; w: number; focus?: string | null }) 
 
 // ------------------------------------------------------------------ 손패와 버튼
 
-function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hint: hintRaw, hintsAlways, canPeek, practice, onPeek, onFocus, danger, order, quick, rating }: {
+function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hint: hintRaw, hintsAlways, canPeek, practice, onPeek, onFocus, danger, order, quick, rating, waitsFolded, onFoldWaits }: {
   pending: Pending | null; human: any; hw: number; meldW: number; portrait: boolean;
   settings: AppSettings; model: any; me: number;
   /** 계산해 둔 추천(랭크전이면 null). 늘 보기거나 💡 버튼을 눌렀을 때만 보여 준다 */
@@ -484,6 +509,9 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hi
   quick: { k: string; on: boolean; label: string; toggle: () => void }[];
   /** 대국 중 AI 일치도·평점 (옵션) */
   rating: preact.JSX.Element | null;
+  /** 대기 현황판을 눌러 접었는지 (국이 바뀌어도 유지) */
+  waitsFolded: boolean;
+  onFoldWaits: (folded: boolean) => void;
 }) {
   useEffect(() => () => onFocus(null), []);
   /** 이번 턴만 추천 보기 (Controls 는 턴마다 새로 만들어져서 저절로 꺼진다) */
@@ -807,8 +835,13 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hi
             </div>
           )}
           {settings.showShanten && <div class="shanten-chip">{shantenText(model, me)}</div>}
-          {waits && (
-            <div class="waits-panel">
+          {waits && waitsFolded && (
+            <button class="waits-chip" onClick={() => onFoldWaits(false)}>
+              {waitsTitle} · 남은 {waits.reduce((a, w) => a + w.left, 0)}장 <i>▸</i>
+            </button>
+          )}
+          {waits && !waitsFolded && (
+            <div class="waits-panel" role="button" title="누르면 접혀요" onClick={() => onFoldWaits(true)}>
               <div class="wp-title">{waitsTitle}{info?.furiten && <span class="furiten">후리텐</span>}{yakuTag && <span class="furiten noyaku">{yakuTag}</span>}</div>
               <div class="wp-tiles">
                 {waits.map((w) => (
@@ -825,7 +858,7 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hi
                   </span>
                 ))}
               </div>
-              <div class="wp-sum">남은 {waits.reduce((a, w) => a + w.left, 0)}장</div>
+              <div class="wp-sum">남은 {waits.reduce((a, w) => a + w.left, 0)}장 <small>· 누르면 접혀요</small></div>
             </div>
           )}
         </div>
@@ -1080,7 +1113,7 @@ function FinalDialog({ paipu, names, icons, opps, rankChange, achv, onNext, onHo
         )}
         {entry && <RatingSummary e={entry.eval} />}
         {entry && <KyokuTable list={entry.evalKyoku} />}
-        {entry && <TopMistakes entry={entry} paipu={paipu} onOpen={onScene} compact />}
+        {entry && <TopMistakes entry={entry} paipu={paipu} onOpen={onScene} compact manual />}
         <div class="final-btns">
           <button class="secondary" onClick={onHome}>홈으로</button>
           <button class="primary" onClick={onNext}>{rankChange ? '다음 랭크전 ▶' : '다음 판 ▶'}</button>
