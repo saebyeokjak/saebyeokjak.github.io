@@ -174,7 +174,7 @@ export function StatsBody({ history, onReview, onMortal, onTop }: { history: His
                     ))}
                   </div>
                 )}
-                {(R.rated ?? 0) >= 20 && <RatingSummary e={R} title="AI 평점 (전체)" />}
+                {(R.rated ?? 0) >= 20 && <RatingSummary e={R} title={`내 AI 평점 (${scope ? `최근 ${scope}판` : '전체'})`} />}
                 <p class="note">
                   {useMiai
                     ? 'MIAI가 같은 상황에서 고른 수와 얼마나 같았는지로 어림한 참고용 등급이에요.'

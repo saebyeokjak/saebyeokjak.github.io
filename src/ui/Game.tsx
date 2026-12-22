@@ -1,10 +1,9 @@
-import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
 import Majiang from '@kobalab/majiang-core';
 import { browserStorage, loadHistory, type GameSession } from '../engine/session.ts';
 import { ProfileScreen } from './Profile.tsx';
 import { TopMistakes } from './TopMistakes.tsx';
 import { RatingChip, RatingSummary, LastMove, KyokuTable, KyokuRatingLine } from './Rating.tsx';
-import { sumEval } from '../engine/stats.ts';
 import type { HistoryEntry } from '../engine/session.ts';
 import type { Pending } from '../engine/human.ts';
 import { windName, yakuName, pingjuName, handLimitName } from '../engine/rules.ts';
@@ -124,8 +123,6 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
     return () => clearTimeout(t);
   }, [huleNow]);
 
-  /** 지난 대국들의 AI 평가 합 (대국 중 '전체' 평점용) */
-  const pastEval = useMemo(() => sumEval(loadHistory(browserStorage).map((h) => h.eval)), []);
   /** 자동 정렬을 껐을 때 보이는 손패 순서 (국마다 새로) */
   const order = useRef<{ round: string; tiles: string[] } | null>(null);
   /** 내 버림패 줄의 반폭: 가로 화면 버튼을 그 오른쪽에 둔다 */
@@ -264,8 +261,7 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
           <>
             <LastMove j={session.lastJudge} />
             <RatingChip e={session.data.eval}
-              kyoku={session.data.evalKyoku?.find((k) => k.key === `${model.zhuangfeng}-${model.jushu}-${model.changbang}`)}
-              overall={sumEval([pastEval, session.data.eval])} />
+              kyoku={session.data.evalKyoku?.find((k) => k.key === `${model.zhuangfeng}-${model.jushu}-${model.changbang}`)} />
           </>
         ) : null}
         quick={(['autoSort', 'autoHule', 'noCall', ...(session.config.ranked ? [] : ['hints'] as const)] as const).map((k) => ({ k, on: !!settings[k], label: QUICK_LABEL[k], toggle: () => quickToggle(k) }))}

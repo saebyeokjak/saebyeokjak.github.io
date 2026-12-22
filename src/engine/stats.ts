@@ -45,18 +45,6 @@ export interface EvalStats {
   prob?: number;
 }
 
-/** 여러 평가 집계를 더한다 */
-export function sumEval(list: (EvalStats | undefined | null)[]): EvalStats {
-  const t: EvalStats = { n: 0, agree: 0, miai: 0, agreeMiai: 0, rated: 0, ratio: 0, top3: 0, bad: 0, prob: 0 };
-  for (const e of list) {
-    if (!e) continue;
-    t.n += e.n; t.agree += e.agree; t.miai += e.miai;
-    t.agreeMiai! += e.agreeMiai ?? 0; t.rated! += e.rated ?? 0; t.ratio! += e.ratio ?? 0;
-    t.top3! += e.top3 ?? 0; t.bad! += e.bad ?? 0; t.prob! += e.prob ?? 0;
-  }
-  return t;
-}
-
 /** 악수 기준: MIAI 가 이 확률 미만으로 본 수 */
 export const BAD_PROB = 0.05;
 

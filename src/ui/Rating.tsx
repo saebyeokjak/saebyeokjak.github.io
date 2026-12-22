@@ -72,12 +72,11 @@ export function LastMove({ j }: { j: MoveJudge | null }) {
   );
 }
 
-/** 대국 중 작은 표시: 이번 판 + 이번 국 · 전체 */
-export function RatingChip({ e, kyoku, overall }: { e: EvalStats | undefined; kyoku?: EvalStats | null; overall?: EvalStats | null }) {
+/** 대국 중 작은 표시: 이번 판 + 이번 국 (누적 평점은 프로필에서만 보여 준다) */
+export function RatingChip({ e, kyoku }: { e: EvalStats | undefined; kyoku?: EvalStats | null }) {
   const r = ratingOf(e);
   if (r) {
     const k = ratingOf(kyoku);
-    const o = ratingOf(overall);
     return (
       <div class="rating-chip col">
         <div class="rc-row">
@@ -86,10 +85,9 @@ export function RatingChip({ e, kyoku, overall }: { e: EvalStats | undefined; ky
           <span class={r.badN ? 'bad' : ''}>악수 {r.badN}</span>
           <em>{r.n}수</em>
         </div>
-        {(k || o) && (
+        {k && (
           <div class="rc-row sub">
-            {k && <span>이번 국 <b>{k.rating.toFixed(0)}</b> <em>({k.n}수)</em></span>}
-            {o && o.n >= 20 && <span>전체 <b>{o.rating.toFixed(0)}</b></span>}
+            <span>이번 국 <b>{k.rating.toFixed(0)}</b> <em>({k.n}수)</em></span>
           </div>
         )}
       </div>
