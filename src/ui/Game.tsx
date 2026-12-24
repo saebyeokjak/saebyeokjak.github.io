@@ -3,7 +3,7 @@ import Majiang from '@kobalab/majiang-core';
 import { browserStorage, loadHistory, type GameSession } from '../engine/session.ts';
 import { ProfileScreen } from './Profile.tsx';
 import { TopMistakes } from './TopMistakes.tsx';
-import { RatingChip, RatingSummary, LastMove, KyokuTable, KyokuRatingLine } from './Rating.tsx';
+import { ISSUE_TEXT, RatingChip, RatingSummary, LastMove, KyokuTable, KyokuRatingLine } from './Rating.tsx';
 import type { HistoryEntry } from '../engine/session.ts';
 import type { Pending } from '../engine/human.ts';
 import { windName, yakuName, pingjuName, handLimitName } from '../engine/rules.ts';
@@ -249,6 +249,7 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
         me={me}
         hint={session.config.ranked ? null : session.hint}
         hintsAlways={settings.hints && !session.config.ranked}
+        miaiIssue={session.miaiIssue}
         canPeek={!!session.advisor && !session.config.ranked}
         practice={!!session.data.practice}
         onPeek={() => session.peekHint()}
@@ -260,7 +261,7 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
         rating={settings.showRating ? (
           <>
             <LastMove j={session.lastJudge} />
-            <RatingChip e={session.data.eval}
+            <RatingChip e={session.data.eval} issue={session.miaiIssue}
               kyoku={session.data.evalKyoku?.find((k) => k.key === `${model.zhuangfeng}-${model.jushu}-${model.changbang}`)} />
           </>
         ) : null}
@@ -486,11 +487,13 @@ function Meld({ m, w, focus }: { m: string; w: number; focus?: string | null }) 
 
 // ------------------------------------------------------------------ 손패와 버튼
 
-function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hint: hintRaw, hintsAlways, canPeek, practice, onPeek, onFocus, danger, order, quick, rating, waitsFolded, onFoldWaits }: {
+function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hint: hintRaw, miaiIssue, hintsAlways, canPeek, practice, onPeek, onFocus, danger, order, quick, rating, waitsFolded, onFoldWaits }: {
   pending: Pending | null; human: any; hw: number; meldW: number; portrait: boolean;
   settings: AppSettings; model: any; me: number;
   /** 계산해 둔 추천(랭크전이면 null). 늘 보기거나 💡 버튼을 눌렀을 때만 보여 준다 */
   hint: GameSession['hint'];
+  /** MIAI 가 추천을 못 내는 이유 */
+  miaiIssue: GameSession['miaiIssue'];
   hintsAlways: boolean;
   /** 💡 버튼을 보여 줄까(추천 AI 가 있고 랭크전이 아님) */
   canPeek: boolean;
@@ -662,7 +665,7 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hi
   });
 
   // ---- 추천 ----
-  const hr = hint?.top?.[0] ? hint.top[0].reply : hint?.reply;
+  const hr = hint?.top[0]?.reply;
   const hintTile = canDiscard && hr?.dapai ? hr.dapai.replace('*', '') : null;
   let hintBtn: string | null = null;
   if (hint && pending?.kind === 'zimo') {
@@ -680,22 +683,22 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hi
   /** 손패 칸 → 추천 순위(2·3순위만. 1순위는 💡) */
   const rankOf = new Map<string, number>();
   if (canDiscard) {
-    hint?.top?.forEach((c, i) => {
+    hint?.top.forEach((c, i) => {
       const d = c.reply?.dapai?.replace('*', '');
       if (!d || i === 0) return;
       const k = keyOfDapai(d);
       if (k !== hintKey && !rankOf.has(k)) rankOf.set(k, i + 1);
     });
   }
-  const peekable = canPeek && !hintsAlways && !riichi && !sp.lizhi && !choose
-    && (pending?.kind === 'zimo' || pending?.kind === 'discard' || pending?.kind === 'call');
+  const canDecide = pending?.kind === 'zimo' || pending?.kind === 'discard' || pending?.kind === 'call';
+  const peekable = canPeek && !hintsAlways && !riichi && !sp.lizhi && !choose && canDecide;
   const askPeek = () => {
     if (peek) return;
     if (!practice && !confirm('이번 턴 추천을 볼까요?\n추천을 본 대국은 연습 대국으로 기록돼요(업적·기풍진단 등에서 빠져요).')) return;
     onPeek();
     setPeek(true);
   };
-  const peekBtn = <button class={'act peek' + (peek ? ' on' : '')} onClick={askPeek}>{peek && !hintRaw ? '💡 계산 중…' : '💡 추천'}</button>;
+  const peekBtn = <button class={'act peek' + (peek ? ' on' : '')} onClick={askPeek}>{peek && !hintRaw && !miaiIssue ? '💡 계산 중…' : '💡 추천'}</button>;
   /** 추천 수 한 줄 표시 */
   const moveLabel = (r: Record<string, string> | undefined) => {
     if (!r || !Object.keys(r).length) return <span class="rm-txt">패스</span>;
@@ -817,17 +820,19 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hi
               </button>
             ))}
           </div>
+          {!hint && miaiIssue && canDecide && (hintsAlways || peek) && (
+            <div class="rec-panel"><div class="rec-note">💡 {ISSUE_TEXT[miaiIssue]}</div></div>
+          )}
           {hint && (
             <div class="rec-panel">
-              <div class="wp-title">💡 추천 · {hint.source === 'miai' ? 'MIAI' : 'kobalab'}</div>
-              {(hint.top ?? [{ reply: hint.reply, prob: NaN }]).map((c, i) => (
+              <div class="wp-title">💡 추천 · MIAI</div>
+              {hint.top.map((c, i) => (
                 <div class={'rec-row' + (i === 0 ? ' first' : '')} key={i}>
                   <b class="rk-num">{i + 1}</b>
                   <span class="rm">{moveLabel(c.reply)}</span>
-                  {!isNaN(c.prob) && <em>{Math.round(c.prob * 100)}%</em>}
+                  <em>{Math.round(c.prob * 100)}%</em>
                 </div>
               ))}
-              {!hint.top && <div class="rec-note">MIAI 모델이 있으면 2·3순위도 보여요</div>}
             </div>
           )}
           {settings.showShanten && <div class="shanten-chip">{shantenText(model, me)}</div>}

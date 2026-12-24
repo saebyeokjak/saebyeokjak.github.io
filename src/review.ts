@@ -136,7 +136,8 @@ export async function analyzeGame(paipu: any, length: GameLength, backend: MiaiB
             || (e.dapai && e.dapai.l !== myL)
             || (e.gang && e.gang.l !== myL);
           const reply = await send(e, !!mayDecide);
-          if (mayDecide && pl.lastDecided && pl.lastKind) {
+          if (mayDecide && pl.lastDecided && pl.lastError) throw new Error('MIAI가 분석을 끝내지 못했어요. ' + pl.lastError);
+          if (mayDecide && pl.lastDecided && pl.lastKind && pl.lastSource === 'miai') {
             const key = k + ':' + i;
             const pt = points.get(key) ?? { k, i, kind: pl.lastKind, mine: myAction(kyoku, i, myL, pl.lastKind), bots: {} };
             const top = pl.lastResult?.top_k ?? [];

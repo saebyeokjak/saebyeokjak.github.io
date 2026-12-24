@@ -29,7 +29,7 @@ export interface GameStats {
 export interface EvalStats {
   n: number;
   agree: number;
-  /** 그중 MIAI 가 판단한 수(나머지는 kobalab) */
+  /** 그중 MIAI 가 판단한 수. 지금은 늘 n 과 같다(예전 기록에는 kobalab 이 판단한 수가 섞여 있다) */
   miai: number;
   /** MIAI 가 판단한 수 중 일치 */
   agreeMiai?: number;

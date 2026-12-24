@@ -1,11 +1,12 @@
-// 무르기 하면 무른 수부터의 AI 평가가 빠지는지 확인한다 (MIAI 없이 kobalab 추천으로 평가)
+// 무르기 하면 무른 수부터의 AI 평가가 빠지는지 확인한다 (MIAI 평가)
 import { GameSession } from '../src/engine/session.ts';
+import { nodeBackend } from './miai-node.ts';
 const mem = () => { const m = new Map<string, string>(); return { get: (k: string) => m.get(k) ?? null, set: (k: string, v: string) => void m.set(k, v), remove: (k: string) => void m.delete(k) }; };
-const failing = { open: async () => { throw new Error('no model'); }, feed: async () => { throw new Error('x'); }, close: () => {} } as any;
+const miai = await nodeBackend();
 const config = { length: 'tonpu' as const, opponents: [1, 2, 3].map((i) => ({ name: 'AI' + i, icon: '', level: 'beginner' as const })) };
 function runUntil(saved: any, discards: number): Promise<GameSession> {
   return new Promise((resolve) => {
-    const s = new GameSession({ config, saved, storage: mem(), speed: 0, settings: { autoHule: true, noCall: true } as any, advisorBackend: failing });
+    const s = new GameSession({ config, saved, storage: mem(), speed: 0, settings: { autoHule: true, noCall: true } as any, advisorBackend: miai });
     let n = 0;
     s.subscribe(() => {
       const p = s.human.pending;

@@ -17,7 +17,6 @@ interface EvalSlot {
   wasRiichi: boolean;
   ai?: Record<string, string>;
   aiDecided?: boolean;
-  src?: 'miai' | 'kobalab';
   human?: Record<string, string>;
   asked?: boolean;
   /** 화면에서 물은 종류 (zimo·discard·call …) */
@@ -40,12 +39,11 @@ export interface MoveJudge {
   human: Record<string, string> | undefined;
   /** 1순위와 같은 수 */
   same: boolean;
-  src: 'miai' | 'kobalab';
-  /** 이하 MIAI 일 때: 내 수 확률, 순위(1부터, 후보에 없으면 0), AI 1순위와 그 확률 */
-  p?: number;
-  rank?: number;
-  best?: Record<string, string> | undefined;
-  bestP?: number;
+  /** MIAI 가 본 내 수 확률, 순위(1부터, 후보에 없으면 0), 1순위와 그 확률 */
+  p: number;
+  rank: number;
+  best: Record<string, string> | undefined;
+  bestP: number;
   /** 결정 종류: 내 차례(버리기) / 남의 패(울기·패스) */
   claim: boolean;
 }
@@ -288,7 +286,9 @@ export class GameSession {
   /** top: 1~3순위, all: 합친 전체 후보(버튼별 확률용) */
   /** 방금 둔 수에 대한 AI 판정 (대국 중 평점 보기에서 보여 준다) */
   lastJudge: MoveJudge | null = null;
-  hint: { reply: Record<string, string> | undefined; source: 'miai' | 'kobalab'; top?: HintCand[]; all?: HintCand[] } | null = null;
+  hint: { reply: Record<string, string> | undefined; top: HintCand[]; all: HintCand[] } | null = null;
+  /** MIAI 가 판단하지 못하는 이유 (모델 없음 / 오류). 잘 되면 null */
+  miaiIssue: 'missing' | 'error' | null = null;
   /** 대국이 끝나 전적에 남긴 항목 (결과 창에서 바로 분석할 때 쓴다) */
   entry: HistoryEntry | null = null;
   /** 위험패 표시(연습): 내 차례에 패마다 방총 확률 */
@@ -426,8 +426,17 @@ export class GameSession {
       if (this.disposed) return;
       ev.ai = reply;
       ev.aiDone = true;
-      ev.src = adv.lastSource;
-      ev.cands = adv.lastSource === 'miai' && adv.lastCands ? mergeCands(adv.lastCands) : undefined;
+      // AI 판단은 MIAI 만 한다: 안에 같이 도는 kobalab 의 답은 추천에도 평가에도 쓰지 않는다
+      const decided = !!ev.aiDecided;
+      const all = decided && adv.lastSource === 'miai' && adv.lastCands ? mergeCands(adv.lastCands) : undefined;
+      ev.cands = all;
+      if (decided) {
+        const issue = !adv.lastError ? null : adv.lastUnavailable ? 'missing' : 'error';
+        if (issue !== this.miaiIssue) {
+          this.miaiIssue = issue;
+          this.emit();
+        }
+      }
       this.tryEval(ev);
       if (showDanger && seq === this.hintSeq && adv.lastDanger) {
         this.danger = adv.lastDanger;
@@ -435,13 +444,12 @@ export class GameSession {
         this.emit();
       }
       // 랭크전이 아니면 늘 계산해 둔다: 늘 보기(설정) 또는 그 턴만 보기(💡 버튼)로 화면에 낸다
-      if (this.data.config.ranked || seq !== this.hintSeq) return;
+      if (!all || this.data.config.ranked || seq !== this.hintSeq) return;
       if (!reply || !Object.keys(reply).length) {
         // 남의 패에 대해 아무것도 안 하는 게 추천이면 '패스' 를 보여 준다
         if (!msg.dapai && !msg.gang) return;
       }
-      const all = adv.lastSource === 'miai' && adv.lastCands ? mergeCands(adv.lastCands) : undefined;
-      this.hint = { reply, source: adv.lastSource, top: all && topOf(all), all };
+      this.hint = { reply, top: topOf(all), all };
       if (showHint) this.markPractice();
       this.emit();
     });
@@ -477,28 +485,26 @@ export class GameSession {
     ev.counted = true;
     // 실제로 고를 게 있었던 순간만 센다(리치 후 자동 쯔모기리, 묻지 않고 넘어간 울기 제외)
     if (!ev.aiDecided || !ev.asked || ev.wasRiichi) return;
-    const same = sameDecision(ev.ai, ev.human);
     // 후보가 이 결정의 것인지 확인한다: 울기를 물었는데 "패 버리기" 후보면(또는 그 반대) 평가에 쓰지 않는다
     const claimAsk = ev.askKind === "call";
     const fits = (x: Cand[]) => (claimAsk ? !x.some((y) => y.reply?.dapai) : !x.some((y) => y.reply?.fulou || !y.reply || !Object.keys(y.reply).length));
     const c = ev.cands?.length && ev.cands[0].prob > 0 && fits(ev.cands) ? ev.cands : null;
-    const p = c ? probOf(c, ev.human) : 0;
-    const i = c ? c.findIndex((x) => sameDecision(x.reply, ev.human)) : -1;
+    // MIAI 가 답하지 못한 수는 세지 않는다(다른 AI 로 대신 재지 않는다)
+    if (!c) return;
+    const p = probOf(c, ev.human);
+    const i = c.findIndex((x) => sameDecision(x.reply, ev.human));
+    const same = i === 0;
     const add = (e: EvalStats) => {
       e.n++;
       if (same) e.agree++;
-      if (ev.src === 'miai') {
-        e.miai++;
-        if (same) e.agreeMiai = (e.agreeMiai ?? 0) + 1;
-      }
+      e.miai++;
+      if (same) e.agreeMiai = (e.agreeMiai ?? 0) + 1;
       // NAGA·Mortal 처럼 1순위만이 아니라 내 수를 AI 가 얼마나 좋게 봤는지로 매긴다
-      if (c) {
-        e.rated = (e.rated ?? 0) + 1;
-        e.ratio = (e.ratio ?? 0) + Math.min(1, p / c[0].prob);
-        e.prob = (e.prob ?? 0) + p;
-        if (i >= 0 && i < 3) e.top3 = (e.top3 ?? 0) + 1;
-        if (p < BAD_PROB) e.bad = (e.bad ?? 0) + 1;
-      }
+      e.rated = (e.rated ?? 0) + 1;
+      e.ratio = (e.ratio ?? 0) + Math.min(1, p / c[0].prob);
+      e.prob = (e.prob ?? 0) + p;
+      if (i >= 0 && i < 3) e.top3 = (e.top3 ?? 0) + 1;
+      if (p < BAD_PROB) e.bad = (e.bad ?? 0) + 1;
     };
     add((this.data.eval ??= { n: 0, agree: 0, miai: 0 }));
     if (ev.kyoku) {
@@ -508,8 +514,7 @@ export class GameSession {
       add(k);
     }
     this.lastJudge = {
-      human: ev.human, same, src: ev.src ?? 'kobalab', claim: claimAsk,
-      ...(c ? { p, rank: i + 1, best: c[0].reply, bestP: c[0].prob } : {}),
+      human: ev.human, same, claim: claimAsk, p, rank: i + 1, best: c[0].reply, bestP: c[0].prob,
     };
     this.emit();
     this.scheduleSave();

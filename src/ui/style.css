@@ -991,3 +991,9 @@ body.show-corners .tile:not(.side) .glyph { transform: translate(6%, 7%) scale(0
   max-width: 80vw; padding: 8px 12px; border-radius: 10px; background: rgba(15, 18, 48, 0.95);
   border: 1px solid rgba(255, 255, 255, 0.2); font-size: 13px; color: var(--ink); text-align: center;
 }
+
+/* 일치도를 크게, 평점은 곁들여 */
+.rating-chip .rc-main { font-size: 15px; }
+.kt-main { font-weight: 900; color: #8ff0c4; }
+.kt-row { grid-template-columns: 1.4fr 0.8fr 1.2fr 0.6fr 0.6fr; }
+.kyoku-rating em .rc-tier { font-style: normal; }

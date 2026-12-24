@@ -7,7 +7,7 @@ import { LENGTH_LABEL, type GameLength } from '../engine/rules.ts';
 import { loadSettings, saveSettings, speedValue, type AppSettings } from '../settings.ts';
 import { resolveSeats, hasRandom, LEVEL_LABEL } from '../opponents.ts';
 import { miaiHost, modelCached, MODEL_MB, type LoadState } from '../ai/miai-host.ts';
-import type { MiaiBackend } from '../ai/miai-player.ts';
+import { MiaiUnavailable, type MiaiBackend } from '../ai/miai-player.ts';
 import { OpponentSetup } from './OpponentSetup.tsx';
 import { ProfileScreen } from './Profile.tsx';
 import { ReviewScreen } from './Review.tsx';
@@ -18,7 +18,7 @@ import { recordGame } from '../achievements.ts';
 import { RankBadge, RankBar } from './RankBadge.tsx';
 import { loadRank, newRank, applyGame, rankedOpponents, celestialLv, RANK_KEY, type RankState } from '../rank.ts';
 import { GameScreen } from './Game.tsx';
-import { ensureOrientation } from './orientation.ts';
+import { ensureOrientation, startOrientation } from './orientation.ts';
 import { preloadTiles } from './tiles.tsx';
 
 preloadTiles();
@@ -68,8 +68,9 @@ export function App() {
   settingsRef.current = settings;
   // 화면 방향 고정: 전체 화면이 풀려 잠금이 사라졌으면 다음 탭에서 다시 잠근다
   useEffect(() => {
+    startOrientation(settingsRef.current.orientation);
     const on = (e: Event) => {
-      if ((e.target as Element)?.closest?.('.menu-seg-row')) return; // 방향을 바꾸는 중이면 그쪽에서 처리
+      if ((e.target as Element)?.closest?.('.menu-seg-row, .rotate-btn')) return; // 방향을 바꾸는 중이면 그쪽에서 처리
       ensureOrientation(settingsRef.current.orientation);
     };
     document.addEventListener('click', on, true);
@@ -155,6 +156,8 @@ export function App() {
     if (import.meta.env.DEV) Object.assign(window as any, { __session: s, __miai: miaiHost }); // 개발 중 점검용
     setSession(s);
     s.start();
+    // 앱을 껐다 켠 뒤에도 첫 수부터 MIAI 가 평가하도록 미리 켜 둔다(이미 받아 둔 모델만)
+    void modelCached().then((c) => (c ? miaiHost.load() : undefined)).catch(() => {});
   };
 
   const goHome = () => {
@@ -243,11 +246,15 @@ export function App() {
 
 type LaunchOpts = { config?: GameConfig; saved?: SaveData };
 
-/** 추천용 MIAI 창구: 모델이 이미 이 기기에 있을 때만 쓴다(추천 때문에 51MB 를 몰래 받지 않는다). 없으면 kobalab AI 가 추천한다. */
+/** 추천·평가용 MIAI 창구: 모델이 이미 이 기기에 있을 때만 쓴다(추천 때문에 51MB 를 몰래 받지 않는다). 없으면 추천·평가를 하지 않는다. */
 const advisorBackend: MiaiBackend = {
   open: async (seat, bot, eastOnly) => {
-    if (miaiHost.state.status !== 'ready' && !(await modelCached())) throw new Error('MIAI 모델 없음');
+    if (miaiHost.state.status !== 'ready' && !(await modelCached())) throw new MiaiUnavailable('MIAI 모델 없음');
     return miaiHost.open(seat, bot, eastOnly);
+  },
+  restart: async (sid) => {
+    if (!(await modelCached())) throw new MiaiUnavailable('MIAI 모델 없음');
+    return miaiHost.restart(sid);
   },
   feed: (sid, events, withOutcome) => miaiHost.feed(sid, events, withOutcome),
   close: (sid) => miaiHost.close(sid),

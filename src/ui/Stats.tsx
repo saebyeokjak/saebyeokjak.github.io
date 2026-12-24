@@ -65,12 +65,12 @@ export function StatsBody({ history, onReview, onMortal, onTop }: { history: His
   S.maxHule = withStats.reduce((m, h) => Math.max(m, h.stats!.maxHule), 0);
 
   // AI 평가
-  const evals = games.filter((h) => h.eval && h.eval.n > 0);
+  // MIAI 가 판단한 수만 센다(예전 기록에 섞인 kobalab 판단은 빼고)
+  const evals = games.filter((h) => h.eval && h.eval.miai > 0);
   const E = evals.reduce((a, h) => ({
-    n: a.n + h.eval!.n, agree: a.agree + h.eval!.agree, miai: a.miai + h.eval!.miai, agreeMiai: a.agreeMiai + (h.eval!.agreeMiai ?? 0),
-  }), { n: 0, agree: 0, miai: 0, agreeMiai: 0 });
-  const useMiai = E.miai >= 30;
-  const rate = useMiai ? E.agreeMiai / E.miai : E.n ? E.agree / E.n : 0;
+    miai: a.miai + h.eval!.miai, agreeMiai: a.agreeMiai + (h.eval!.agreeMiai ?? 0),
+  }), { miai: 0, agreeMiai: 0 });
+  const rate = E.miai ? E.agreeMiai / E.miai : 0;
   const rank = estimateRank(rate);
   // 평점·악수율: MIAI 후보 확률이 기록된 대국만 (이번 업데이트 이후)
   const R = evals.reduce<EvalStats>((a, h) => {
@@ -82,10 +82,7 @@ export function StatsBody({ history, onReview, onMortal, onTop }: { history: His
       bad: (a.bad ?? 0) + (e.bad ?? 0), prob: (a.prob ?? 0) + (e.prob ?? 0),
     };
   }, { n: 0, agree: 0, miai: 0, agreeMiai: 0, rated: 0 });
-  const trend = evals.slice(-12).map((h) => {
-    const e = h.eval!;
-    return e.miai >= 10 ? (e.agreeMiai ?? 0) / e.miai : e.agree / e.n;
-  });
+  const trend = evals.filter((h) => h.eval!.miai >= 10).slice(-12).map((h) => (h.eval!.agreeMiai ?? 0) / h.eval!.miai);
 
   // 상대별
   const byLevel = LEVELS.map((lv) => {
@@ -153,9 +150,9 @@ export function StatsBody({ history, onReview, onMortal, onTop }: { history: His
 
           <section class="card">
             <h2>AI가 본 내 실력</h2>
-            {E.n < 20 ? (
+            {E.miai < 20 ? (
               <p class="note">
-                내 선택과 AI의 1순위를 비교해 실력을 어림합니다. 판단이 20번 이상 쌓이면 보여 드려요. (지금 {E.n}번)
+                내 선택과 MIAI의 1순위를 비교해 실력을 어림합니다. 판단이 20번 이상 쌓이면 보여 드려요. (지금 {E.miai}번) MIAI 모델이 이 기기에 있어야 쌓여요.
               </p>
             ) : (
               <>
@@ -164,8 +161,8 @@ export function StatsBody({ history, onReview, onMortal, onTop }: { history: His
                   <div class="ar-desc">{rank.desc}</div>
                 </div>
                 <div class="st-grid">
-                  <Cell label={useMiai ? 'MIAI 일치율' : 'kobalab 일치율'} value={pct(useMiai ? E.agreeMiai : E.agree, useMiai ? E.miai : E.n)} />
-                  <Cell label="비교한 판단" value={num(useMiai ? E.miai : E.n) + '번'} />
+                  <Cell label="MIAI 일치도" value={pct(E.agreeMiai, E.miai)} />
+                  <Cell label="비교한 판단" value={num(E.miai) + '번'} />
                 </div>
                 {trend.length > 1 && (
                   <div class="trend">
@@ -174,11 +171,9 @@ export function StatsBody({ history, onReview, onMortal, onTop }: { history: His
                     ))}
                   </div>
                 )}
-                {(R.rated ?? 0) >= 20 && <RatingSummary e={R} title={`내 AI 평점 (${scope ? `최근 ${scope}판` : '전체'})`} />}
+                {(R.rated ?? 0) >= 20 && <RatingSummary e={R} title={`내 AI 일치도 (${scope ? `최근 ${scope}판` : '전체'})`} />}
                 <p class="note">
-                  {useMiai
-                    ? 'MIAI가 같은 상황에서 고른 수와 얼마나 같았는지로 어림한 참고용 등급이에요.'
-                    : 'MIAI 모델이 이 기기에 없어서 지금은 kobalab AI와 비교했어요. 중급·고수와 한 번 두면 그다음부터 MIAI로 평가합니다.'}
+                  MIAI가 같은 상황에서 고른 수와 얼마나 같았는지로 어림한 참고용 등급이에요.
                 </p>
               </>
             )}
@@ -208,7 +203,7 @@ export function StatsBody({ history, onReview, onMortal, onTop }: { history: His
             <span>{new Date(h.at).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' })}</span>
             <span>{LENGTH_LABEL[h.length]}</span>
             <span class={'r r' + h.rank[0]}>{h.rank[0]}위{h.practice ? ' 💡' : ''}</span>
-            <span>{h.defen[0].toLocaleString('ko-KR')}{h.ranked ? ` (${h.ranked.delta >= 0 ? '+' : ''}${h.ranked.delta}pt)` : ''}{ratingOf(h.eval) ? <em class="rr-rating"> 평점 {ratingOf(h.eval)!.rating.toFixed(0)}</em> : null}</span>
+            <span>{h.defen[0].toLocaleString('ko-KR')}{h.ranked ? ` (${h.ranked.delta >= 0 ? '+' : ''}${h.ranked.delta}pt)` : ''}{ratingOf(h.eval) ? <em class="rr-rating"> 일치 {Math.round(ratingOf(h.eval)!.agree * 100)}%</em> : null}</span>
             <span class="opps-mini">
               {h.hasPaipu && onReview
                 ? <>
