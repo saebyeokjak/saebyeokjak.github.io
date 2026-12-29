@@ -155,16 +155,21 @@ export function KyokuTable({ list }: { list: KyokuEval[] | undefined }) {
   );
 }
 
-/** 국 결과창: 이번 국 AI 평가 한 줄 (단위 수준은 국·판 단위로만 보여 준다) */
-export function KyokuRatingLine({ k }: { k: EvalStats | null | undefined }) {
-  const r = ratingOf(k);
-  if (!r) return null;
-  const band = ratingBand(r.rating);
-  return (
-    <div class="kyoku-rating">
-      <span>이번 국 AI 일치</span>
-      <b>{pct(r.agree)}</b>
-      <em>평점 {r.rating.toFixed(0)} <span class={'rc-tier ' + band.cls}>({band.name})</span> · 악수 {r.badN} · {r.n}수</em>
-    </div>
-  );
+/** 국 결과창: 이번 국과 지금까지 이 대국의 AI 일치도 (단위 수준은 국·판 단위로만 보여 준다) */
+export function KyokuRatingLine({ k, game, gameName }: { k: EvalStats | null | undefined; game: EvalStats | undefined; gameName: string }) {
+  const g = ratingOf(game);
+  if (!g) return null;
+  const cell = (name: string, r: ReturnType<typeof ratingOf>) => {
+    const band = r && ratingBand(r.rating);
+    return (
+      <div class="kr-cell">
+        <span>{name} AI 일치도</span>
+        <b>{r ? pct(r.agree) : '–'}</b>
+        {r && band
+          ? <em>평점 {r.rating.toFixed(0)} <span class={'rc-tier ' + band.cls}>({band.name})</span><br />악수 {r.badN} · {r.n}수</em>
+          : <em>고를 수가 없었어요</em>}
+      </div>
+    );
+  };
+  return <div class="kyoku-rating">{cell('이번 국', ratingOf(k))}{cell(gameName, g)}</div>;
 }

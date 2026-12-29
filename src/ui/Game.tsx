@@ -145,14 +145,15 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
   }
 
   const round = `${model.zhuangfeng}-${model.jushu}-${model.changbang}`;
-  /** 국 결과창의 이번 국 AI 평가 (옵션을 켰을 때) */
-  const kyokuLine = settings.showRating ? <KyokuRatingLine k={session.data.evalKyoku?.find((k) => k.key === round)} /> : null;
+  /** 국 결과창: 이번 국과 지금까지 이 대국의 AI 일치도 (MIAI 가 본 수가 있으면 늘 보인다) */
+  const kyokuLine = <KyokuRatingLine k={session.data.evalKyoku?.find((k) => k.key === round)} game={session.data.eval}
+    gameName={session.config.length === 'tonpu' ? '이 동풍전' : '이 반장'} />;
   const sorted = handTiles(model.shoupai[me]);
   const handOrder = settings.autoSort || order.current?.round !== round ? sorted.tiles : keepOrder(order.current.tiles, sorted.tiles);
   order.current = { round, tiles: handOrder };
 
   /** 좌하단 빠른 설정. 켜는 순간 지금 묻는 것에도 바로 적용한다 */
-  const quickToggle = (k: 'autoSort' | 'autoHule' | 'noCall' | 'hints') => {
+  const quickToggle = (k: 'autoHule' | 'showRating' | 'noCall' | 'hints') => {
     // 추천을 켜면 이 대국은 연습 대국이 된다 (💡 버튼과 같은 안내)
     if (k === 'hints' && !settings.hints && !session.data.practice
       && !confirm('추천을 켤까요?\n추천을 켠 대국은 연습 대국으로 기록돼요(업적·기풍진단 등에서 빠져요).')) return;
@@ -265,7 +266,7 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
               kyoku={session.data.evalKyoku?.find((k) => k.key === `${model.zhuangfeng}-${model.jushu}-${model.changbang}`)} />
           </>
         ) : null}
-        quick={(['autoSort', 'autoHule', 'noCall', ...(session.config.ranked ? [] : ['hints'] as const)] as const).map((k) => ({ k, on: !!settings[k], label: QUICK_LABEL[k], toggle: () => quickToggle(k) }))}
+        quick={(['autoHule', 'showRating', 'noCall', ...(session.config.ranked ? [] : ['hints'] as const)] as const).map((k) => ({ k, on: !!settings[k], label: QUICK_LABEL[k], toggle: () => quickToggle(k) }))}
       />
 
       {pending?.kind === 'hule' && huleShown !== pending.hule && (
@@ -1213,5 +1214,5 @@ function Menu({ settings, onSettings, onClose, onHome, onProfile, opps, names, i
     </div>
   );
 }
-const QUICK_LABEL = { autoSort: '자동 정렬', autoHule: '자동 화료', noCall: '울기 안 함', hints: '추천 보기' } as const;
+const QUICK_LABEL = { autoHule: '자동 화료', showRating: 'AI 일치도', noCall: '울기 안 함', hints: '추천 보기' } as const;
 const toggleKeys = ['tileCorners', 'autoSort', 'autoHule', 'noCall', 'oneTap', 'sound', 'hints', 'showShanten', 'showTsumogiri', 'showScore', 'showDanger', 'showWaits', 'showRating', 'showOppInfo', 'undoButton'] as const;

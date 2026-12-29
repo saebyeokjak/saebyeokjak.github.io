@@ -37,13 +37,15 @@ export interface AppSettings extends PlaySettings {
   undoButton: boolean;
   /** 손패 자동 정렬 (끄면 뽑은 패가 정렬되지 않고 손패 끝에 남는다) */
   autoSort: boolean;
-  /** 대국 중 AI 일치도·평점 보기 (랭크전은 끝난 뒤 결과창에서만) */
+  /** 대국 중 AI 일치도·평점 보기 (랭크전 포함) */
   showRating: boolean;
   /** 대국 중 상대 수준·성향(타입) 보기 */
   showOppInfo: boolean;
 }
 
 const KEY = 'saebyeokjak.settings';
+/** 자동 정렬을 한 번 모두 켜 줬는가 (대국 화면의 버튼을 없앨 때, 꺼 둔 채로 남지 않도록) */
+const SORT_KEY = 'saebyeokjak.sortOn';
 
 const DEFAULTS: AppSettings = {
   autoHule: false,
@@ -73,6 +75,11 @@ const DEFAULTS: AppSettings = {
 export function loadSettings(): AppSettings {
   try {
     const s = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') };
+    if (!localStorage.getItem(SORT_KEY)) {
+      s.autoSort = true;
+      saveSettings(s);
+      localStorage.setItem(SORT_KEY, '1');
+    }
     if (!Array.isArray(s.seats) || s.seats.length !== 3) s.seats = DEFAULTS.seats;
     s.seats = s.seats.map((x: SeatSetup) => ({ ...DEFAULT_SEAT, ...x }));
     return s;

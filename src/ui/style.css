@@ -828,7 +828,7 @@ body.show-corners .tile:not(.side) .glyph { transform: translate(6%, 7%) scale(0
 .q-top-item b { font-size: 11px; }
 .q-top-item em { font-style: normal; font-size: 12px; font-weight: 800; }
 
-/* 좌하단 빠른 설정: 자동 정렬 · 자동 화료 · 울기 안 함 (추천·샹텐 위) */
+/* 좌하단 빠른 설정: 자동 화료 · AI 일치도 · 울기 안 함 · 추천 보기 (추천·샹텐 위) */
 .side-info .rec-panel, .side-info .waits-panel { order: 0; }
 .side-info .quick-bar { order: 7; }
 .side-info .shanten-chip { order: 8; }
@@ -965,9 +965,11 @@ body.show-corners .tile:not(.side) .glyph { transform: translate(6%, 7%) scale(0
 .oif-row span { color: #ffe3b8; font-weight: 700; }
 .rc-tier { font-size: 11px; font-weight: 800; }
 .rc-tier.b5 { color: #4fe3a0; } .rc-tier.b4 { color: #9db8ff; } .rc-tier.b3 { color: #d7a8ff; } .rc-tier.b2 { color: #ffc89a; } .rc-tier.b1 { color: #ff9a9a; }
-.kyoku-rating { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 8px 0 2px; padding: 6px 10px; border-radius: 10px; background: rgba(143, 240, 196, 0.08); font-size: 13px; color: var(--ink-dim); }
-.kyoku-rating b { font-size: 18px; color: #8ff0c4; }
-.kyoku-rating em { font-style: normal; font-size: 11px; flex-basis: 100%; text-align: center; }
+.kyoku-rating { display: grid; grid-template-columns: 1fr 1fr; margin: 8px 0 2px; padding: 7px 4px; border-radius: 10px; background: rgba(143, 240, 196, 0.08); font-size: 12px; color: var(--ink-dim); }
+.kr-cell { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 0 4px; text-align: center; }
+.kr-cell + .kr-cell { border-left: 1px solid rgba(255, 255, 255, 0.12); }
+.kyoku-rating b { font-size: 21px; line-height: 1.2; color: #8ff0c4; }
+.kyoku-rating em { font-style: normal; font-size: 11px; line-height: 1.4; }
 .kt-rating small { font-size: 10px; font-weight: 700; opacity: 0.85; }
 .kt-row { grid-template-columns: 1.4fr 1.2fr 0.7fr 0.6fr 0.6fr; }
 .kt-row.short { grid-template-columns: 1.6fr 1fr 1fr; }

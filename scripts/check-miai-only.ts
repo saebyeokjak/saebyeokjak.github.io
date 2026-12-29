@@ -62,7 +62,7 @@ const all = await Promise.all([
 const a = all[0];
 const rs = all.map((x) => x.ok);
 const before = a.data.eval?.n ?? 0;
-const r = await play('껐다 켜서 이어하기', { delay: 100 }, 6, { ...a.data, eval: undefined });
+const r = await play('껐다 켜서 이어하기', { delay: 100 }, 6, { ...a.data, eval: undefined, evalKyoku: undefined, judges: undefined, unjudged: undefined });
 rs.push(r.ok);
 console.log(rs.every(Boolean) ? 'ALL OK' : 'SOME FAILED', `(첫 판 평가 ${before})`);
 process.exit(rs.every(Boolean) ? 0 : 1);
