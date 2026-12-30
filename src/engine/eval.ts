@@ -3,17 +3,39 @@
  * - 일치율: (실제 수의 확률 ÷ 1순위 수의 확률) 의 평균. 1순위 적중률이 아니다.
  * - 악수: 실제로 둔 수를 MIAI 가 고를 확률이 1% 미만인 판단. 악수율 = 악수 ÷ 전체 판단.
  * - 선택지가 하나뿐인 판단(리치 후 쯔모기리 등)은 세지 않는다.
- * - 모델 C(4위 회피형) 기준. 모델이나 버전이 다른 결과끼리는 합치지 않는다.
+ * - 채점 모델은 사람마다 프로필에서 고른다(기본 C 4위 회피형). 모델이나 버전이 다른 결과끼리는 합치지 않는다.
+ * - 등급표와 목표는 C 로 잰 값이라 C 로 채점했을 때만 보여 준다.
  */
 import { probOf, type Cand, type Reply } from '../cands.ts';
 import { sameDecision } from './stats.ts';
 
 /** 쓰는 MIAI 모델 버전 (모델 파일 이름에도 쓴다) */
 export const MIAI_VERSION = '2613';
-/** 평가·추천에 쓰는 성향: 기준표와 같은 C(4위 회피형) */
-export const EVAL_BOT = 'C' as const;
-/** 채점 기준 이름. 전적마다 저장하고, 이 값이 같은 것끼리만 합친다 */
-export const EVAL_ID = EVAL_BOT + MIAI_VERSION;
+export type EvalBot = 'A' | 'B' | 'C';
+/** 기준표와 같은 4위 회피형 */
+export const DEFAULT_EVAL_BOT: EvalBot = 'C';
+export const EVAL_BOT_NAME: Record<EvalBot, string> = { A: '공격형', B: '밸런스형', C: '회피형' };
+const BOT_KEY = 'saebyeokjak.evalBot';
+let chosen: EvalBot | null = null;
+
+/** 프로필에서 고른 채점 모델: 일치율·악수율, 추천, 실수 TOP 3, 실수 노트가 모두 이걸 쓴다 */
+export function evalBot(): EvalBot {
+  if (!chosen) {
+    const v = typeof localStorage === 'undefined' ? null : localStorage.getItem(BOT_KEY);
+    chosen = v === 'A' || v === 'B' || v === 'C' ? v : DEFAULT_EVAL_BOT;
+  }
+  return chosen;
+}
+export function setEvalBot(b: EvalBot) {
+  chosen = b;
+  if (typeof localStorage !== 'undefined') localStorage.setItem(BOT_KEY, b);
+}
+
+/** 채점 기준 이름(모델 + 버전). 전적마다 저장하고, 이 값이 같은 것끼리만 합친다 */
+export const evalId = (b: EvalBot = evalBot()) => b + MIAI_VERSION;
+/** 이 집계를 채점한 모델 (예전 기준이거나 버전이 다르면 null) */
+export const botOf = (e: { m?: string } | undefined | null): EvalBot | null =>
+  (['A', 'B', 'C'] as const).find((b) => e?.m === evalId(b)) ?? null;
 /** 악수 기준: MIAI 가 이 확률 미만으로 본 수 */
 export const BAD_PROB = 0.01;
 
@@ -42,7 +64,7 @@ export interface EvalStats {
   bad?: number;
   /** 내 수 확률의 합 */
   prob?: number;
-  /** 채점 기준(EVAL_ID). 없으면 예전 기준(밸런스 모델) */
+  /** 채점 기준(evalId). 없으면 예전 기준(밸런스 모델) */
   m?: string;
   /** 종류별 (판 전체 집계에만) */
   by?: Partial<Record<MoveKind, KindStats>>;
@@ -98,13 +120,13 @@ function dirOf(kind: MoveKind, best: Reply, mine: Reply, claim: boolean): MissDi
  * 내 수 하나를 채점한다. 고를 게 하나뿐이었으면 null.
  * cands: 합친 후보(확률 순), claim: 남의 패에 대한 판단, oppRiichi: 리치한 상대가 있었나
  */
-export function judge(cands: Cand[], mine: Reply, o: { claim: boolean; oppRiichi: boolean; kyoku?: Judged['kyoku'] }): Judged | null {
+export function judge(cands: Cand[], mine: Reply, o: { bot: EvalBot; claim: boolean; oppRiichi: boolean; kyoku?: Judged['kyoku'] }): Judged | null {
   if (cands.length < 2 || !(cands[0].prob > 0)) return null;
   const p = probOf(cands, mine);
   const i = cands.findIndex((x) => sameDecision(x.reply, mine));
   const ratio = Math.min(1, p / cands[0].prob);
   const kind = kindOf(cands, mine, o.claim, o.oppRiichi);
-  const j: Judged = { m: EVAL_ID, kyoku: o.kyoku, same: i === 0, ratio, p, rank: i + 1, kind };
+  const j: Judged = { m: evalId(o.bot), kyoku: o.kyoku, same: i === 0, ratio, p, rank: i + 1, kind };
   const dir = i !== 0 && ratio < 0.5 ? dirOf(kind, cands[0].reply, mine, o.claim) : undefined;
   if (dir) j.dir = dir;
   return j;
@@ -131,11 +153,11 @@ function add(e: EvalStats, j: Judged, detail: boolean) {
   if (j.dir) (e.dir ??= {})[j.dir] = (e.dir[j.dir] ?? 0) + 1;
 }
 
-/** 채점한 수들에서 판 전체·국별 집계를 만든다 */
+/** 채점한 수들에서 판 전체·국별 집계를 만든다 (모두 같은 기준으로 채점한 것이어야 한다) */
 export function tally(list: Judged[]): { eval?: EvalStats; evalKyoku: KyokuEval[] } {
   let total: EvalStats | undefined;
   const kyoku: KyokuEval[] = [];
-  const zero = () => ({ n: 0, agree: 0, miai: 0, m: EVAL_ID });
+  const zero = () => ({ n: 0, agree: 0, miai: 0, m: list[0].m });
   for (const j of list) {
     add((total ??= zero()), j, true);
     if (!j.kyoku) continue;
@@ -146,28 +168,31 @@ export function tally(list: Judged[]): { eval?: EvalStats; evalKyoku: KyokuEval[
   return { eval: total, evalKyoku: kyoku };
 }
 
-/** 지금 기준으로 채점한 기록인가 */
-export const isCurrent = (e: EvalStats | undefined | null): e is EvalStats => !!e?.rated && e.m === EVAL_ID;
+/** 이 판을 고른 모델로 채점한 집계. 다른 모델로만 채점했으면 undefined */
+export function evalOf(h: { eval?: EvalStats; evalAlt?: Record<string, EvalStats> }, id = evalId()): EvalStats | undefined {
+  const e = h.eval?.m === id ? h.eval : h.evalAlt?.[id];
+  return e?.rated ? e : undefined;
+}
 
-/** 여러 판을 합친다. 지금 기준과 다른 기록은 뺀다 */
-export function mergeEvals(list: (EvalStats | undefined)[]): EvalStats {
+/** 여러 판을 합친다. id 와 다른 기준의 기록은 뺀다 */
+export function mergeEvals(list: (EvalStats | undefined)[], id = evalId()): EvalStats {
   const r = { n: 0, agree: 0, miai: 0, agreeMiai: 0, rated: 0, ratio: 0, top3: 0, bad: 0, prob: 0 };
   const by: NonNullable<EvalStats['by']> = {};
   const dir: NonNullable<EvalStats['dir']> = {};
   for (const e of list) {
-    if (!isCurrent(e)) continue;
+    if (!e?.rated || e.m !== id) continue;
     for (const k of Object.keys(r) as (keyof typeof r)[]) r[k] += e[k] ?? 0;
     for (const [k, v] of Object.entries(e.by ?? {}) as [MoveKind, KindStats][]) by[k] = addKind(by[k], v);
     for (const [k, v] of Object.entries(e.dir ?? {}) as [MissDir, number][]) dir[k] = (dir[k] ?? 0) + v;
   }
-  return { ...r, m: EVAL_ID, by, dir };
+  return { ...r, m: id, by, dir };
 }
 
 export const addKind = (a: KindStats | undefined, b: KindStats | undefined): KindStats => ({
   n: (a?.n ?? 0) + (b?.n ?? 0), ratio: (a?.ratio ?? 0) + (b?.ratio ?? 0), bad: (a?.bad ?? 0) + (b?.bad ?? 0),
 });
 
-/** 비율로 (MIAI 로 매긴 판단이 없으면 null). current 가 아니면 bad 는 예전 기준이라 보여 주지 않는다 */
+/** 비율로 (MIAI 로 매긴 판단이 없으면 null). bot 이 null 이면 예전 기준이라 보여 주지 않는다 */
 export function ratingOf(e: EvalStats | undefined | null) {
   if (!e?.rated) return null;
   return {
@@ -180,7 +205,7 @@ export function ratingOf(e: EvalStats | undefined | null) {
     /** 악수율 */
     bad: (e.bad ?? 0) / e.rated,
     badN: e.bad ?? 0,
-    current: isCurrent(e),
+    bot: botOf(e),
   };
 }
 
@@ -226,7 +251,7 @@ export const meets = (r: { agree: number; bad: number }, g: { agreeMin: number; 
   agree: r1(r.agree) >= g.agreeMin, bad: r1(r.bad) <= g.badMax,
 });
 
-/** 두 수치를 모두 충족하는 가장 높은 등급 */
+/** 두 수치를 모두 충족하는 가장 높은 등급 (C 로 채점한 값에만 쓴다) */
 export function gradeOf(r: { agree: number; bad: number }): { name: string; cls: string } {
   for (const g of [...GRADES].reverse()) {
     const m = meets(r, g);

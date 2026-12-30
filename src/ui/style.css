@@ -705,7 +705,7 @@ body.show-corners .tile:not(.side) .glyph { transform: translate(6%, 7%) scale(0
 .mk-나 { background: #fff; color: #222; }
 .mk-공 { background: #ff8d6b; color: #2a0e00; }
 .mk-밸 { background: #8fe0b5; color: #062a16; }
-.mk-수 { background: #8fb3ff; color: #08143a; }
+.mk-회 { background: #8fb3ff; color: #08143a; }
 .rv-table { padding: 4px 10px; display: grid; gap: 3px; }
 .rv-row { display: grid; grid-template-columns: 52px 1fr; column-gap: 8px; font-size: 13px; background: rgba(255, 255, 255, 0.05); border-radius: 8px; padding: 5px 8px; }
 .rv-row span { font-weight: 800; }
@@ -1031,3 +1031,4 @@ body.show-corners .tile:not(.side) .glyph { transform: translate(6%, 7%) scale(0
 .gt-row .rs-band { justify-self: start; font-size: 11px; }
 .gt-row.on { background: rgba(143, 240, 196, 0.14); border-radius: 8px; font-weight: 800; }
 .rr-btns { grid-column: 1 / -1; display: flex; gap: 8px; padding-top: 5px; }
+.bot-seg button { font-size: 14px; }

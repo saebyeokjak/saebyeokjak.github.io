@@ -13,7 +13,14 @@ import { ShoupaiView } from './Game.tsx';
 import { MortalReview } from './MortalReview.tsx';
 import { BackupCard } from './BackupCard.tsx';
 import { TopMistakes } from './TopMistakes.tsx';
-import { loadMistakes } from '../mistakes.ts';
+import { loadMistakes, myMistakes } from '../mistakes.ts';
+import { evalBot, EVAL_BOT_NAME, setEvalBot, type EvalBot } from '../engine/eval.ts';
+
+const BOT_DESC: Record<EvalBot, string> = {
+  C: '4등을 피하는 쪽에 무게를 둬요. 작혼 단위전과 잘 맞고, 등급 평가표도 이 모델 기준이에요.',
+  B: '1등과 4등을 고르게 봐요. 등급은 표시하지 않아요.',
+  A: '1등을 노리는 쪽에 무게를 둬요. 등급은 표시하지 않아요.',
+};
 
 export function ProfileScreen({ history, rank, onBack, onStartRank, onReview, onReset, rankedInProgress = false, onMistakes, onResetRank, inGame = false }: {
   /** 랭크전만 초기화하고 i 단계부터 시작 */
@@ -32,6 +39,7 @@ export function ProfileScreen({ history, rank, onBack, onStartRank, onReview, on
   /** 대국 중에 겹쳐 보는 읽기 전용 화면: 초기화·복기·백업처럼 대국을 떠나거나 바꾸는 것은 숨긴다 */
   inGame?: boolean;
 }) {
+  const [bot, setBot] = useState<EvalBot>(evalBot);
   const [choosing, setChoosing] = useState(false);
   const fresh = rank.games === 0;
   const dg = diagnose(history, loadStyleStats());
@@ -109,10 +117,23 @@ export function ProfileScreen({ history, rank, onBack, onStartRank, onReview, on
         )}
       </section>
 
+      {!inGame && (
+        <section class="card">
+          <h2>채점 모델</h2>
+          <div class="seg bot-seg">
+            {(['C', 'B', 'A'] as const).map((b) => (
+              <button key={b} class={bot === b ? 'on' : ''} onClick={() => { setEvalBot(b); setBot(b); }}>{EVAL_BOT_NAME[b]}</button>
+            ))}
+          </div>
+          <p class="note"><b>{EVAL_BOT_NAME[bot]}</b>: {BOT_DESC[bot]}</p>
+          <p class="note small">일치율·악수율, 대국 중 추천, 실수 TOP 3, 실수 노트가 모두 이 모델로 판단해요. 랭크 점수 계산은 그대로 작혼식이에요. 기록은 모델별로 따로 쌓이고, 두던 대국은 끝날 때까지 처음 모델을 써요.</p>
+        </section>
+      )}
+
       <section class="card mk-card">
         <h2 class="st-title">실수 노트 {!inGame && <button class="more" onClick={onMistakes}>풀기 ▶</button>}</h2>
-        <p class="note">{loadMistakes().length
-          ? `내가 둔 장면 중 MIAI와 크게 달랐던 ${loadMistakes().length}문제가 있어요. "무엇을 버릴까"로 다시 풀어 보세요.`
+        <p class="note">{myMistakes(bot).length
+          ? `내가 둔 장면 중 MIAI ${EVAL_BOT_NAME[bot]}과 크게 달랐던 ${myMistakes(bot).length}문제가 있어요. "무엇을 버릴까"로 다시 풀어 보세요.`
           : '복기를 하면 MIAI와 크게 다르게 버린 장면이 여기 쌓여요.'}</p>
       </section>
 

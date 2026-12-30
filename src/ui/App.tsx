@@ -1,4 +1,4 @@
-import { isCurrent } from '../engine/eval.ts';
+import { evalOf } from '../engine/eval.ts';
 import { RecentRating } from './Rating.tsx';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import {
@@ -427,7 +427,7 @@ function Home({ save, history, settings, onSeats, onResume, onStart, onProfile, 
                   <span>{LENGTH_LABEL[h.length]}</span>
                   <span class={'r r' + h.rank[0]}>{h.rank[0]}위{h.practice ? ' 💡' : ''}</span>
                   <span>{h.defen[0].toLocaleString('ko-KR')}</span>
-                  {isCurrent(h.eval) && <RecentRating e={h.eval} />}
+                  {evalOf(h) && <RecentRating e={evalOf(h)} />}
                 </div>
               ))}
             </div>

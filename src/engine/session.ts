@@ -8,7 +8,7 @@ import LegacyAI from './legacy/player-0004.js';
 import { MiaiPlayer, type Habit, type MiaiBackend } from '../ai/miai-player.ts';
 import type { SeatSetup } from '../opponents.ts';
 import { analyzePaipu, type GameStats } from './stats.ts';
-import { EVAL_BOT, EVAL_ID, judge, tally, type EvalStats, type Judged, type KyokuEval } from './eval.ts';
+import { botOf, DEFAULT_EVAL_BOT, evalBot, evalId, judge, tally, type EvalBot, type EvalStats, type Judged, type KyokuEval } from './eval.ts';
 export type { KyokuEval };
 
 /** 한 메시지에 대한 내 수와 AI 1순위 */
@@ -114,6 +114,8 @@ export interface SaveData {
   replies: (Record<string, string> | null)[][];
   /** 이 대국에서 추천을 봤는가 */
   practice?: boolean;
+  /** 이 대국의 채점 모델. 시작할 때 정해지고 끝날 때까지 바뀌지 않는다 (없으면 회피형) */
+  evalBot?: EvalBot;
   /** 진행 중인 실력 평가 집계 */
   eval?: EvalStats;
   /** 무르기 지점: 내가 직접 고른 타패의 응답 번호(모든 자리의 응답 기록이 이 번호에서 같은 메시지를 가리킨다) */
@@ -140,6 +142,8 @@ export interface HistoryEntry {
   ranked?: { before: { i: number; pts: number }; after: { i: number; pts: number }; delta: number; promoted: boolean; demoted: boolean };
   stats?: GameStats;
   eval?: EvalStats;
+  /** 다른 채점 모델로 매긴 평가 (기준 이름별) */
+  evalAlt?: Record<string, EvalStats>;
   /** 국별 AI 평가 */
   evalKyoku?: KyokuEval[];
   /** 전체 기록이 IndexedDB 에 저장돼 있다(복기 가능) */
@@ -185,11 +189,13 @@ export function loadHistory(storage: Storage): HistoryEntry[] {
   }
 }
 
-/** 이미 남긴 전적의 AI 평가를 바꾼다 */
+/** 이미 남긴 전적의 AI 평가를 바꾼다. 다른 모델로 매긴 평가는 따로 남겨 둔다 */
 export function saveEval(storage: Storage, at: number, e: Pick<HistoryEntry, 'eval' | 'evalKyoku'>) {
   const hist = loadHistory(storage);
   const h = hist.find((x) => x.at === at);
   if (!h) return;
+  if (h.eval && botOf(h.eval) && h.eval.m !== e.eval?.m) (h.evalAlt ??= {})[h.eval.m!] = h.eval;
+  if (h.evalAlt && e.eval?.m) delete h.evalAlt[e.eval.m];
   Object.assign(h, e);
   storage.set(HISTORY_KEY, JSON.stringify(hist));
 }
@@ -338,16 +344,17 @@ export class GameSession {
       walls: [],
       replies: [[], [], [], []],
     };
+    const bot = (this.data.evalBot ??= opts.saved ? DEFAULT_EVAL_BOT : evalBot());
     // 채점 기준이 바뀌기 전에 둔 수는 새 기준과 섞지 않는다
-    if (!this.data.judges || this.data.judges.some((j) => j.m !== EVAL_ID)) {
-      this.data.judges = (this.data.judges ?? []).filter((j) => j.m === EVAL_ID);
+    if (!this.data.judges || this.data.judges.some((j) => j.m !== evalId(bot))) {
+      this.data.judges = (this.data.judges ?? []).filter((j) => j.m === evalId(bot));
       recount(this.data);
     }
     this.human = new HumanPlayer(opts.settings);
     this.human.listener = () => this.emit();
     if (opts.advisorBackend) {
       this.advisor = new MiaiPlayer(opts.advisorBackend, {
-        bot: EVAL_BOT, mistake: 0, habit: 'none', power: 2, eastOnly: cfg.length === 'tonpu',
+        bot, mistake: 0, habit: 'none', power: 2, eastOnly: cfg.length === 'tonpu',
       });
     }
     const inners = [opts.seat0 ?? this.human, ...cfg.opponents.map((o) => createOpponent(o, cfg.length, opts.miai))];
@@ -531,7 +538,7 @@ export class GameSession {
     const c = ev.cands?.length && ev.cands[0].prob > 0 && fits(ev.cands) ? ev.cands : null;
     // MIAI 가 답하지 못한 수는 세지 않는다(다른 AI 로 대신 재지 않는다)
     if (!c) return;
-    const j = judge(c, ev.human, { claim: claimAsk, oppRiichi: !!ev.oppRiichi, kyoku: ev.kyoku });
+    const j = judge(c, ev.human, { bot: this.data.evalBot!, claim: claimAsk, oppRiichi: !!ev.oppRiichi, kyoku: ev.kyoku });
     if (!j) return;
     (this.data.judges ??= []).push({ ...j, i: ev.i! });
     recount(this.data);

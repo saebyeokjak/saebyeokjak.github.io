@@ -1,6 +1,6 @@
 // 무르기 하면 무른 수부터의 AI 평가가 빠지는지 확인한다 (MIAI 평가)
 import { GameSession } from '../src/engine/session.ts';
-import { BAD_PROB, EVAL_ID } from '../src/engine/eval.ts';
+import { BAD_PROB, evalId } from '../src/engine/eval.ts';
 import { nodeBackend } from './miai-node.ts';
 const mem = () => { const m = new Map<string, string>(); return { get: (k: string) => m.get(k) ?? null, set: (k: string, v: string) => void m.set(k, v), remove: (k: string) => void m.delete(k) }; };
 const miai = await nodeBackend();
@@ -48,7 +48,7 @@ const s2 = await runUntil(JSON.parse(JSON.stringify(old)), 2);
 await new Promise((r) => setTimeout(r, 300));
 console.log('예전 저장', E(old.eval), '→ 두 번 더 둔 뒤', E(s2.data.eval));
 same('새로 둔 수만 셈', String(s2.data.eval!.n), String(s2.data.judges!.length));
-same('모두 새 기준', String(s2.data.judges!.every((j) => j.m === EVAL_ID) && s2.data.eval!.m === EVAL_ID && s2.data.judges!.length < old.judges.length + 1), 'true');
+same('모두 새 기준', String(s2.data.judges!.every((j) => j.m === evalId()) && s2.data.eval!.m === evalId() && s2.data.judges!.length < old.judges.length + 1), 'true');
 let cur: any = s2.data;
 while (cur.undo.length) {
   const x: any = { data: cur, ended: false };

@@ -1,9 +1,10 @@
 // 채점·등급·약점 계산 점검 (모델 없이)
-import { gradeOf, judge, mergeEvals, nextGoal, ratingOf, tally, weaknesses, EVAL_ID, GRADES } from '../src/engine/eval.ts';
+import { gradeOf, judge, mergeEvals, nextGoal, ratingOf, tally, weaknesses, evalId, evalOf, GRADES } from '../src/engine/eval.ts';
+import { HISTORY_KEY, loadHistory, saveEval } from '../src/engine/session.ts';
 let fails = 0;
 const eq = (name: string, a: unknown, b: unknown) => { const ok = JSON.stringify(a) === JSON.stringify(b); if (!ok) fails++; console.log(ok ? 'OK  ' : 'FAIL', name, JSON.stringify(a), ok ? '' : '≠ ' + JSON.stringify(b)); };
 const D = (p: string, prob: number) => ({ reply: { dapai: p }, prob });
-const o = { claim: false, oppRiichi: false };
+const o = { bot: 'C' as const, claim: false, oppRiichi: false };
 const c = [D('m1', 0.6), D('m2', 0.3), D('m3', 0.0101), D('m4', 0.0099)];
 eq('일치율은 확률 비율', judge(c, { dapai: 'm2_' }, o)!.ratio, 0.5);
 eq('1.01% 는 악수 아님', tally([judge(c, { dapai: 'm3' }, o)!]).eval!.bad, 0);
@@ -25,10 +26,21 @@ eq('표 아래', gradeOf({ agree: 0.65, bad: 0.2 }).name, '작걸 이하');
 eq('목표', [nextGoal({ agree: 0.72, bad: 0.1 })?.stage, nextGoal({ agree: 0.77, bad: 0.085 })?.stage, nextGoal({ agree: 0.8, bad: 0.06 })], [1, 3, null]);
 const good = tally([judge(c, { dapai: 'm1' }, o)!]).eval!;
 const oldOne: any = { n: 100, agree: 90, miai: 100, agreeMiai: 90, rated: 100, ratio: 95, bad: 20 };
-eq('예전 기준은 합치지 않음', [mergeEvals([good, oldOne, undefined]).rated, ratingOf(oldOne)!.current, good.m], [1, false, EVAL_ID]);
+eq('예전 기준은 합치지 않음', [mergeEvals([good, oldOne, undefined]).rated, ratingOf(oldOne)!.bot !== null, good.m], [1, false, evalId('C')]);
 const many = (n: number, bad: number) => ({ n, ratio: n * 0.7, bad });
 const W = { ...mergeEvals([]), rated: 300, by: { discard: many(180, 12), defense: many(60, 12), riichi: many(20, 1), call: many(40, 2) }, dir: { callOver: 8, callMiss: 2 } };
 eq('약점', weaknesses(W)!.map((w) => w.title), ['상대 리치 중 타패', '후로가 많아요']);
 eq('표본 부족', weaknesses({ ...W, rated: 100 }), null);
+// 채점 모델을 바꿔도 모델별 기록이 섞이거나 사라지지 않는다
+const store = new Map<string, string>([[HISTORY_KEY, JSON.stringify([{ at: 1, eval: good, evalKyoku: [] }])]]);
+const st = { get: (k: string) => store.get(k) ?? null, set: (k: string, v: string) => void store.set(k, v), remove: (k: string) => void store.delete(k) };
+const byA = tally([judge(c, { dapai: 'm4' }, { ...o, bot: 'A' })!]);
+saveEval(st, 1, byA);
+let h = loadHistory(st)[0];
+eq('모델별 보관', [evalOf(h, evalId('A'))?.bad, evalOf(h, evalId('C'))?.bad, evalOf(h, evalId('B')) ?? null], [1, 0, null]);
+eq('다른 모델은 안 합침', [mergeEvals([good, byA.eval], evalId('A')).rated, mergeEvals([good, byA.eval], evalId('C')).rated], [1, 1]);
+saveEval(st, 1, tally([judge(c, { dapai: 'm1' }, o)!]));
+h = loadHistory(st)[0];
+eq('다시 회피형', [h.eval!.m, Object.keys(h.evalAlt!)], [evalId('C'), [evalId('A')]]);
 console.log(fails ? 'FAIL ' + fails : 'ALL OK');
 process.exit(fails ? 1 : 0);

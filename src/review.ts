@@ -1,5 +1,5 @@
 /**
- * 스타일별 복기: 끝난 대국을 내 자리 시점으로 MIAI 공격(A)·밸런스(B)·수비(C)에게 다시 보여 주고,
+ * 스타일별 복기: 끝난 대국을 내 자리 시점으로 MIAI 공격(A)·밸런스(B)·회피(C)에게 다시 보여 주고,
  * 내가 고를 게 있었던 순간마다 세 AI 가 무엇을 골랐는지 모은다.
  */
 import Majiang from '@kobalab/majiang-core';
@@ -9,7 +9,7 @@ import { makeRule } from './engine/rules.ts';
 import { sameDecision } from './engine/stats.ts';
 import { tileLabel } from './tile-names.ts';
 import { windName } from './engine/rules.ts';
-import { EVAL_BOT, judge, tally, type Judged } from './engine/eval.ts';
+import { evalBot, judge, tally, type Judged } from './engine/eval.ts';
 import { mergeCands, probOf, topOf, type Cand } from './cands.ts';
 
 type Reply = Record<string, string> | undefined;
@@ -184,17 +184,17 @@ export function sceneLabel(paipu: any, k: number, i: number): string {
 
 export interface KeyMistake {
   p: DecisionPoint;
-  /** 밸런스 1순위 확률 − 내 수 확률 */
+  /** 채점 모델의 1순위 확률 − 내 수 확률 */
   loss: number;
   best: number;
   mine: number;
 }
 
-/** 결정적 실수: 밸런스가 본 1순위와 내 수의 확률 차이가 큰 장면 n 개 */
-export function keyMistakes(data: ReviewData, n = 3): KeyMistake[] {
+/** 결정적 실수: 채점 모델이 본 1순위와 내 수의 확률 차이가 큰 장면 n 개 */
+export function keyMistakes(data: ReviewData, bot: Bot = evalBot(), n = 3): KeyMistake[] {
   const out: KeyMistake[] = [];
   for (const p of data.points) {
-    const B = p.bots.B;
+    const B = p.bots[bot];
     if (!B || sameDecision(B.reply, p.mine)) continue;
     const best = B.cands?.[0]?.prob ?? B.prob;
     const mine = B.myProb ?? 0;
@@ -244,14 +244,14 @@ export function agreement(data: ReviewData, only?: Bot[]) {
 }
 
 /**
- * 끝난 대국의 기록을 지금 채점 기준(모델 C)으로 다시 채점한다. 예전 기준으로 남은 전적에서 버튼을 눌렀을 때만 쓴다.
+ * 끝난 대국의 기록을 고른 채점 모델로 다시 채점한다. 아직 그 모델로 채점하지 않은 전적에서 버튼을 눌렀을 때만 쓴다.
  * 다른 사람이 먼저 가져가 내 선택을 알 수 없는 순간은 뺀다.
  */
-export async function reEvaluate(paipu: any, length: GameLength, backend: MiaiBackend, onProgress?: (x: number) => void) {
-  const data = await analyzeGame(paipu, length, backend, onProgress, { bots: [EVAL_BOT], full: true });
+export async function reEvaluate(paipu: any, length: GameLength, backend: MiaiBackend, onProgress?: (x: number) => void, bot: Bot = evalBot()) {
+  const data = await analyzeGame(paipu, length, backend, onProgress, { bots: [bot], full: true });
   const list: Judged[] = [];
   for (const p of data.points) {
-    const pick = p.bots[EVAL_BOT];
+    const pick = p.bots[bot];
     if (!pick?.cands) continue;
     const me = myWind(paipu, p.k);
     const claim = p.kind === 'claim';
@@ -260,6 +260,7 @@ export async function reEvaluate(paipu: any, length: GameLength, backend: MiaiBa
     const q = paipu.log[p.k][0].qipai;
     const b = boardAt(paipu, p.k, p.i);
     const j = judge(pick.cands, p.mine, {
+      bot,
       claim,
       oppRiichi: [1, 2, 3].some((r) => b.shoupai[(me + r) % 4]?.lizhi),
       kyoku: {

@@ -5,7 +5,7 @@
 import { umaPoint } from '../rank.ts';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { browserStorage, loadHistory, saveEval, type HistoryEntry, type Level } from '../engine/session.ts';
-import { addKind, gradeOf, isCurrent, meets, mergeEvals, nextGoal, ratingOf, weaknesses, WEAK_MIN, type KindStats } from '../engine/eval.ts';
+import { addKind, botOf, evalBot, evalOf, EVAL_BOT_NAME, gradeOf, meets, mergeEvals, nextGoal, ratingOf, weaknesses, WEAK_MIN, type KindStats } from '../engine/eval.ts';
 import { loadPaipu } from '../engine/paipu-store.ts';
 import { miaiHost, modelCached, MODEL_MB } from '../ai/miai-host.ts';
 import { reEvaluate } from '../review.ts';
@@ -99,15 +99,17 @@ export function StatsBody({ history: given, onReview, onMortal, onTop }: { histo
   );
   S.maxHule = withStats.reduce((m, h) => Math.max(m, h.stats!.maxHule), 0);
 
-  // AI 평가: 지금 채점 기준으로 남은 판만 합친다
-  const evals = games.filter((h) => isCurrent(h.eval));
-  const E = mergeEvals(evals.map((h) => h.eval));
+  // AI 평가: 고른 채점 모델로 매긴 판만 합친다
+  const bot = evalBot();
+  const evals = games.map((h) => evalOf(h)).filter((e) => !!e);
+  const E = mergeEvals(evals);
   const R = ratingOf(E);
-  const grade = R && gradeOf(R);
+  // 등급표와 목표는 회피형으로 잰 값이라 회피형일 때만
+  const grade = R && bot === 'C' ? gradeOf(R) : null;
   const goal = R && nextGoal(R);
   const goalMet = R && goal && meets(R, goal);
   const weak = weaknesses(E);
-  const trend = evals.filter((h) => h.eval!.rated! >= 10).slice(-12).map((h) => ratingOf(h.eval)!);
+  const trend = evals.filter((e) => e.rated! >= 10).slice(-12).map((e) => ratingOf(e)!);
   const kinds: [string, KindStats][] = [
     ['타패', addKind(E.by?.discard, E.by?.defense)],
     ['리치', addKind(undefined, E.by?.riichi)],
@@ -179,24 +181,26 @@ export function StatsBody({ history: given, onReview, onMortal, onTop }: { histo
           </section>
 
           <section class="card">
-            <h2>AI가 본 내 실력</h2>
-            {!R || !grade || R.n < 20 ? (
+            <h2>AI가 본 내 실력 <small>{EVAL_BOT_NAME[bot]} 채점</small></h2>
+            {!R || R.n < 20 ? (
               <p class="note">
                 내가 둔 수를 MIAI가 얼마나 좋게 봤는지로 실력을 어림합니다. 판단이 20번 이상 쌓이면 보여 드려요. (지금 {R?.n ?? 0}번)
-                {' '}채점 기준이 바뀌어 새로 두는 대국부터 쌓이고, 지난 대국은 아래 최근 대국에서 "일치율·악수율 계산"을 누르면 더해져요.
+                {' '}{EVAL_BOT_NAME[bot]}으로 채점한 대국만 모아요. 새로 두는 대국부터 쌓이고, 지난 대국은 아래 최근 대국에서 "일치율·악수율 계산"을 누르면 더해져요.
               </p>
             ) : (
               <>
                 <div class="ai-rank">
-                  <div class="ar-name">{grade.name}</div>
-                  <div class="ar-desc">작혼 등급으로 어림한 수준 · {evals.length}판 {num(R.n)}수{evals.length < 20 ? ' · 20판부터 믿을 만해요' : ''}</div>
+                  {grade && <div class="ar-name">{grade.name}</div>}
+                  <div class="ar-desc">{grade ? '작혼 등급으로 어림한 수준 · ' : ''}{evals.length}판 {num(R.n)}수{evals.length < 20 ? ' · 20판부터 믿을 만해요' : ''}</div>
                 </div>
                 <div class="st-grid ai-grid">
                   <Cell label="일치율" value={pct1(R.agree)} />
                   <Cell label="악수율" value={pct1(R.bad)} sub={`${R.badN}번`} />
                   <Cell label="1순위 적중" value={pct1(R.top1)} />
                 </div>
-                {goal && goalMet ? (
+                {!grade ? (
+                  <p class="goal-line">등급과 목표는 회피형으로 잰 표라서, 회피형을 고르면 보여요.</p>
+                ) : goal && goalMet ? (
                   <p class="goal-line">다음 목표 {goal.stage}단계({goal.level}):
                     {' '}<span class={goalMet.bad ? 'ok' : ''}>악수율 {goal.badMax}% 이하{goalMet.bad ? ' ✓' : ''}</span> ·
                     {' '}<span class={goalMet.agree ? 'ok' : ''}>일치율 {goal.agreeMin}% 이상{goalMet.agree ? ' ✓' : ''}</span></p>
@@ -240,7 +244,7 @@ export function StatsBody({ history: given, onReview, onMortal, onTop }: { histo
             <details class="grade-box">
               <summary>등급 평가표 보기</summary>
               <GradeTable mine={R && R.n >= 20 ? grade?.name : undefined} />
-              <p class="note small">일치율은 (내 수의 확률 ÷ MIAI 1순위의 확률)의 평균, 악수율은 MIAI가 1% 미만으로 본 수의 비율이에요. 모델은 MIAI C(4위 회피형)예요.</p>
+              <p class="note small">일치율은 (내 수의 확률 ÷ MIAI 1순위의 확률)의 평균, 악수율은 MIAI가 1% 미만으로 본 수의 비율이에요. 표의 수치는 모두 MIAI 4위 회피형 기준이에요.</p>
             </details>
           </section>
 
@@ -270,7 +274,7 @@ export function StatsBody({ history: given, onReview, onMortal, onTop }: { histo
             <span class={'r r' + h.rank[0]}>{h.rank[0]}위{h.practice ? ' 💡' : ''}</span>
             <span>{h.defen[0].toLocaleString('ko-KR')}{h.ranked ? ` (${h.ranked.delta >= 0 ? '+' : ''}${h.ranked.delta}pt)` : ''}</span>
             <span class="opps-mini">{(h.opponents ?? []).map((o) => opponentTags(o, true)[0]).join('·')}</span>
-            <RecentRating e={h.eval} progress={job?.at === h.at ? job.x : null} error={jobErr?.at === h.at ? jobErr.msg : undefined}
+            <RecentRating e={evalOf(h)} note={botOf(h.eval) ? `${EVAL_BOT_NAME[botOf(h.eval)!]}으로 채점한 판` : h.eval?.rated ? '예전 기준 기록' : undefined} progress={job?.at === h.at ? job.x : null} error={jobErr?.at === h.at ? jobErr.msg : undefined}
               onRecalc={h.hasPaipu && onReview && !job ? () => recalc(h) : undefined} />
             {h.hasPaipu && onReview && (
               <div class="rr-btns">

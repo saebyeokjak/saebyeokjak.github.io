@@ -1,11 +1,12 @@
 /**
- * 스타일별 복기 화면: 내가 고른 수와 MIAI 공격(A)·밸런스(B)·수비(C)가 고른 수를 한 수씩 비교한다.
+ * 스타일별 복기 화면: 내가 고른 수와 MIAI 공격(A)·밸런스(B)·회피(C)가 고른 수를 한 수씩 비교한다.
  */
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { HistoryEntry } from '../engine/session.ts';
 import { miaiHost, modelCached, MODEL_MB } from '../ai/miai-host.ts';
 import { agreement, boardAt, botsIn, describe, myWind, topPicks, BOTS, type Bot, type ReviewData } from '../review.ts';
 import { cachedReview, runReview } from '../review-runner.ts';
+import { evalBot } from '../engine/eval.ts';
 import { sameDecision } from '../engine/stats.ts';
 import { STYLE_NAME } from '../diagnosis.ts';
 import { windName } from '../engine/rules.ts';
@@ -52,8 +53,8 @@ export function ReviewScreen({ entry, onBack, start }: { entry: HistoryEntry; on
         setData(got.data);
         setPhase('ready');
       } else if (miaiHost.state.status === 'ready' || (await modelCached())) {
-        // 처음은 밸런스만 빠르게: 공격·수비는 화면에서 더할 수 있다
-        analyze(got.paipu, ['B']);
+        // 처음은 고른 채점 모델만 빠르게: 다른 성향은 화면에서 더할 수 있다
+        analyze(got.paipu, [evalBot()]);
       } else {
         setPhase('need');
       }
@@ -95,13 +96,13 @@ export function ReviewScreen({ entry, onBack, start }: { entry: HistoryEntry; on
       {phase === 'error' && <p class="note rv-msg">{error}</p>}
       {phase === 'need' && (
         <div class="rv-msg">
-          <p class="note">복기는 MIAI(공격·밸런스·수비)가 같은 장면에서 무엇을 뒀을지 계산해요. 모델(약 {MODEL_MB}MB)을 한 번 받아야 해요.</p>
-          <button class="big primary" onClick={() => analyze(paipu, ['B'])}>내려받고 분석하기</button>
+          <p class="note">복기는 MIAI(공격·밸런스·회피)가 같은 장면에서 무엇을 뒀을지 계산해요. 모델(약 {MODEL_MB}MB)을 한 번 받아야 해요.</p>
+          <button class="big primary" onClick={() => analyze(paipu, [evalBot()])}>내려받고 분석하기</button>
         </div>
       )}
       {phase === 'analyzing' && (
         <div class="rv-msg">
-          <p class="note">{want.length === 1 ? 'MIAI 밸런스로 빠르게 분석하는 중…' : 'MIAI 공격·수비로 더 분석하는 중…'} (처음 한 번만)</p>
+          <p class="note">{want.length === 1 ? `MIAI ${STYLE_NAME[want[0]]} 성향으로 빠르게 분석하는 중…` : 'MIAI 다른 성향으로 더 분석하는 중…'} (처음 한 번만)</p>
           <div class="bar"><div style={{ width: progress * 100 + '%' }} /></div>
         </div>
       )}
@@ -115,7 +116,7 @@ export function ReviewScreen({ entry, onBack, start }: { entry: HistoryEntry; on
               </span>
             ))}
             {analyzed.length < BOTS.length && (
-              <button class="rv-chip more" onClick={() => analyze(paipu, BOTS)}>+ 공격·수비도 분석</button>
+              <button class="rv-chip more" onClick={() => analyze(paipu, BOTS)}>+ 다른 성향도 분석</button>
             )}
           </div>
           <div class="seg rv-filter">
@@ -123,7 +124,7 @@ export function ReviewScreen({ entry, onBack, start }: { entry: HistoryEntry; on
             <button class={!onlyDiff ? 'on' : ''} onClick={() => { setOnlyDiff(false); setPos(0); }}>전부 ({data.points.length})</button>
           </div>
           {!cur ? (
-            <p class="note rv-msg">{analyzed.length === 1 ? '밸런스와 모두 같은 수를 뒀어요. 👏' : '세 성향 모두와 같은 수를 뒀어요. 👏'}</p>
+            <p class="note rv-msg">{analyzed.length === 1 ? `${STYLE_NAME[analyzed[0]]} 성향과 모두 같은 수를 뒀어요. 👏` : '세 성향 모두와 같은 수를 뒀어요. 👏'}</p>
           ) : (
             <Moment paipu={paipu} entry={entry} p={cur} />
           )}
@@ -159,7 +160,7 @@ function Moment({ paipu, entry, p }: { paipu: any; entry: HistoryEntry; p: Revie
   const qp = paipu.log[p.k][0].qipai;
   const lastDiscard = p.kind === 'claim' ? paipu.log[p.k][p.i]?.dapai?.p?.slice(0, 2) ?? null : null;
 
-  // 패 위에 붙일 표시: 내 선택(나), 각 성향의 선택(공·밸·수)
+  // 패 위에 붙일 표시: 내 선택(나), 각 성향의 선택(공·밸·회)
   const marks = new Map<string, string[]>();
   const mark = (r: any, who: string) => {
     if (!r?.dapai) return;
@@ -169,8 +170,9 @@ function Moment({ paipu, entry, p }: { paipu: any; entry: HistoryEntry; p: Revie
   };
   if (p.kind === 'turn') {
     mark(p.mine, '나');
-    for (const b of BOTS) mark(p.bots[b]?.reply, { A: '공', B: '밸', C: '수' }[b]);
+    for (const b of BOTS) mark(p.bots[b]?.reply, { A: '공', B: '밸', C: '회' }[b]);
   }
+  const main = p.bots[evalBot()] ? evalBot() : BOTS.find((b) => p.bots[b])!;
   const vw = useWinWidth();
   const w = Math.min(34, (Math.min(vw, 520) - 24) / 15.6);
 
@@ -198,7 +200,7 @@ function Moment({ paipu, entry, p }: { paipu: any; entry: HistoryEntry; p: Revie
       </div>
       <div class="rv-table">
         <div class="rv-row mine"><span>나</span><b>{describe(p.mine)}</b>
-          <em>{p.bots.B?.myProb != null ? `밸런스가 본 내 수: ${Math.round(p.bots.B.myProb * 100)}%` : ''}</em></div>
+          <em>{p.bots[main]?.myProb != null ? `${STYLE_NAME[main]} 성향이 본 내 수: ${Math.round(p.bots[main]!.myProb! * 100)}%` : ''}</em></div>
         {BOTS.map((b: Bot) => {
           const pick = p.bots[b];
           if (!pick) return null;

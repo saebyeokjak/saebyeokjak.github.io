@@ -1,6 +1,6 @@
 /**
  * 기풍진단: 국 단위 성적을 사람 평균(대략적인 온라인 리치마작 평균)과 비교해 성향을 고른다.
- * 복기에서 쌓인 "MIAI 공격/밸런스/수비 중 누구와 같은 수를 뒀나" 도 함께 본다.
+ * 복기에서 쌓인 "MIAI 공격/밸런스/회피 중 누구와 같은 수를 뒀나" 도 함께 본다.
  */
 import type { HistoryEntry } from './engine/session.ts';
 
@@ -102,4 +102,4 @@ export function diagnose(history: HistoryEntry[], style: StyleStats): Diagnosis 
   };
 }
 
-export const STYLE_NAME = { A: '공격', B: '밸런스', C: '수비' } as const;
+export const STYLE_NAME = { A: '공격', B: '밸런스', C: '회피' } as const;

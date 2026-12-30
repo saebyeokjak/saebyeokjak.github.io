@@ -22,7 +22,7 @@ export async function cachedReview(entry: HistoryEntry): Promise<{ paipu: any; d
 
 /**
  * 분석해서 저장한다. want: 있어야 할 성향(기본 셋 다). 이미 분석해 둔 성향은 다시 하지 않고 이어 붙인다.
- * 밸런스만 빠르게 분석해 두었다가 나중에 공격·수비를 더할 수 있다.
+ * 한 성향만 빠르게 분석해 두었다가 나중에 나머지를 더할 수 있다.
  */
 export async function runReview(entry: HistoryEntry, paipu: any, onProgress?: (x: number) => void, want: Bot[] = BOTS): Promise<ReviewData> {
   const cached = await loadReview(entry.at).catch(() => null);

@@ -3,11 +3,14 @@
  * 문제마다 그 장면의 손패·도라·자리·순목·리치 상대와 세 성향의 답을 담아 두어, 기록이 지워져도 풀 수 있다.
  */
 import type { HistoryEntry } from './engine/session.ts';
+import { evalBot } from './engine/eval.ts';
 import { boardAt, botsIn, myWind, type Bot, type ReviewData } from './review.ts';
 
 export interface Mistake {
   id: string;
   at: number;
+  /** 실수로 본 채점 모델 (없으면 밸런스: 예전 문제) */
+  by?: Bot;
   /** 14장 손패(쯔모 포함, 부로는 쉼표 뒤) */
   hand: string;
   dora: string[];
@@ -21,9 +24,9 @@ export interface Mistake {
   /** 그때 내가 버린 패 (kobalab 표기, '_' 쯔모기리 '*' 리치) */
   mine: string;
   picks: Partial<Record<Bot, { dapai: string; prob: number }>>;
-  /** 밸런스가 본 상위 후보 */
+  /** 그 모델이 본 상위 후보 */
   alts: { text: string; prob: number }[];
-  /** 밸런스가 본 패별 확률(패만, 리치 여부 합침). 예전 문제에는 없다 */
+  /** 그 모델이 본 패별 확률(패만, 리치 여부 합침). 예전 문제에는 없다 */
   probs?: Record<string, number>;
   added: number;
   tries: number;
@@ -44,16 +47,21 @@ export function loadMistakes(): Mistake[] {
   }
 }
 
+/** 이 문제를 실수로 본 채점 모델 */
+export const mistakeBot = (m: Mistake): Bot => m.by ?? 'B';
+/** 고른 채점 모델이 실수로 본 문제만 */
+export const myMistakes = (bot: Bot = evalBot()) => loadMistakes().filter((m) => mistakeBot(m) === bot);
+
 export function saveMistakes(list: Mistake[]) {
   localStorage.setItem(MISTAKE_KEY, JSON.stringify(list));
 }
 
-/** 복기 결과에서 실수 장면 뽑기 */
-export function collectMistakes(paipu: any, data: ReviewData, entry: HistoryEntry): Mistake[] {
+/** 복기 결과에서 채점 모델이 실수로 본 장면 뽑기 (그 모델로 분석하지 않았으면 없음) */
+export function collectMistakes(paipu: any, data: ReviewData, entry: HistoryEntry, bot: Bot = evalBot()): Mistake[] {
   const out: Mistake[] = [];
   for (const p of data.points) {
     if (p.kind !== 'turn' || !p.mine?.dapai) continue;
-    const B = p.bots.B;
+    const B = p.bots[bot];
     if (!B?.reply?.dapai) continue;
     const mine = tileOnly(p.mine.dapai);
     if (tileOnly(B.reply.dapai) === mine) continue;
@@ -61,8 +69,8 @@ export function collectMistakes(paipu: any, data: ReviewData, entry: HistoryEntr
       const d = p.bots[b]?.reply?.dapai;
       return !d || tileOnly(d) !== mine;
     });
-    // 밸런스만 분석했으면: 밸런스가 확신했거나(55%↑) 내 수를 거의 안 두는 수(10%↓)로 봤을 때만
-    const onlyB = !botsIn(data).includes('A') && !botsIn(data).includes('C');
+    // 채점 모델만 분석했으면: 그 모델이 확신했거나(55%↑) 내 수를 거의 안 두는 수(10%↓)로 봤을 때만
+    const onlyB = botsIn(data).length === 1;
     if (onlyB ? B.prob < 0.55 && (B.myProb ?? 1) > 0.1 : !allDiffer && B.prob < 0.55) continue;
 
     const board = boardAt(paipu, p.k, p.i);
@@ -77,7 +85,9 @@ export function collectMistakes(paipu: any, data: ReviewData, entry: HistoryEntr
       if (r?.reply?.dapai) picks[b] = { dapai: r.reply.dapai, prob: r.prob };
     }
     out.push({
-      id: `${entry.at}:${p.k}:${p.i}`,
+      // 예전부터 있던 밸런스 문제와 번호가 이어지게 밸런스는 뒤에 아무것도 붙이지 않는다
+      id: `${entry.at}:${p.k}:${p.i}${bot === 'B' ? '' : ':' + bot}`,
+      by: bot,
       at: entry.at,
       hand: board.shoupai[me].toString(),
       dora: [...(board.shan?.baopai ?? [])],
@@ -121,7 +131,7 @@ export function addMistakes(list: Mistake[]): number {
       old.probs = m.probs;
       filled = true;
     }
-    // 나중에 공격·수비를 더 분석했으면 그 답도 채운다
+    // 나중에 다른 성향을 더 분석했으면 그 답도 채운다
     if (old) for (const b of ['A', 'B', 'C'] as Bot[]) if (!old.picks[b] && m.picks[b]) { old.picks[b] = m.picks[b]; filled = true; }
   }
   const fresh = list.filter((m) => !byId.has(m.id));
