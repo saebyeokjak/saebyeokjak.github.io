@@ -2,6 +2,7 @@
  * 전적 화면 (작혼·작공방 전적 화면을 참고): 순위 성적, 국 단위 성적, AI 가 본 내 실력, 상대별 성적, 최근 대국.
  * 추천을 보며 둔 연습 대국은 모든 집계에서 뺀다.
  */
+import { umaPoint } from '../rank.ts';
 import { useState } from 'preact/hooks';
 import type { HistoryEntry, Level } from '../engine/session.ts';
 import { estimateRank, ratingOf, type EvalStats } from '../engine/stats.ts';
@@ -47,7 +48,7 @@ export function StatsBody({ history, onReview, onMortal, onTop }: { history: His
   const n = games.length;
   const ranks = [1, 2, 3, 4].map((r) => games.filter((h) => h.rank[0] === r).length);
   const avgRank = n ? games.reduce((a, h) => a + h.rank[0], 0) / n : 0;
-  const avgPt = n ? games.reduce((a, h) => a + +h.point[0], 0) / n : 0;
+  const avgPt = n ? games.reduce((a, h) => a + umaPoint(h.rank[0], h.defen[0]), 0) / n : 0;
   const best = n ? Math.max(...games.map((h) => h.defen[0])) : 0;
   const tobi = games.filter((h) => h.defen[0] < 0).length;
 

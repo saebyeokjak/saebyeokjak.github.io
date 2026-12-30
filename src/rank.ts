@@ -1,9 +1,11 @@
 /**
- * 랭크전 단위. 작혼과 같은 구조(초심~작성 각 1·2·3, 그 위 혼천)지만 포인트는 더 완만하게.
- * 판 포인트 = (최종 점수 − 25,000) ÷ 1,000 + 순위 보너스. 동풍전은 순위 보너스 절반.
- * 승단·강등하면 새 단계의 시작 포인트(필요 포인트의 절반)에서 다시 시작한다.
- * 초심은 강등 없음, 작사1 에서 초심으로는 떨어지지 않는다.
- * 숫자를 바꾸려면 이 파일의 표만 고치면 된다.
+ * 랭크전 단위. 작혼 4인 단위전과 같은 숫자를 쓴다(초심~작성 각 1·2·3, 그 위 혼천).
+ * 판 포인트 = (최종 점수 − 25,000) ÷ 1,000 을 올림 + 순위 점수(우마 +15/+5/−5/−15 포함).
+ * 1~3위의 순위 점수는 방, 4위는 단위마다 다르다. 상대가 단위로 정해지므로 방도 단위로 정한다:
+ *   초심 동 · 작사 은 · 작걸 금 · 작호 옥 · 작성 왕좌 (그 단위가 들어갈 수 있는 가장 높은 방)
+ * 승단·강등하면 새 단계의 시작 포인트에서 다시 시작한다. 0 미만이면 강등, 초심 전체와 작사1 은 강등 없음.
+ * 혼천은 포인트 대신 혼주: 점수와 상관없이 순위로만 오르내리고, 10에서 시작해 20이면 Lv 업, 0 미만이면 Lv 다운.
+ * 출처(2026-12 확인): https://mahjongsoul.info/how_to_enjoy1/ , https://game8.jp/jantama/631616
  */
 import type { GameLength } from './engine/rules.ts';
 import type { Level, Opponent, Style } from './engine/session.ts';
@@ -16,36 +18,51 @@ export interface RankStep {
   tier: Tier;
   /** 1·2·3 (혼천은 0) */
   sub: number;
-  /** 승단에 필요한 포인트 (혼천은 혼천 Lv 하나에 필요한 포인트) */
+  /** 이 단계에 올라오거나 떨어졌을 때 시작하는 포인트 */
+  start: number;
+  /** 승단에 필요한 포인트 (혼천은 Lv 업에 필요한 혼주) */
   need: number;
 }
 
-const NEED: Record<Tier, number[]> = {
-  초심: [40, 60, 80],
-  작사: [120, 160, 200],
-  작걸: [280, 320, 360],
-  작호: [440, 500, 560],
-  작성: [700, 800, 900],
-  혼천: [300],
+/** [시작 포인트, 승단 포인트] */
+const TABLE: Record<Tier, [number, number][]> = {
+  초심: [[0, 20], [0, 80], [0, 200]],
+  작사: [[300, 600], [400, 800], [500, 1000]],
+  작걸: [[600, 1200], [700, 1400], [1000, 2000]],
+  작호: [[1400, 2800], [1600, 3200], [1800, 3600]],
+  작성: [[2000, 4000], [3000, 6000], [4500, 9000]],
+  혼천: [[10, 20]],
 };
 
-export const STEPS: RankStep[] = TIERS.flatMap((tier): RankStep[] =>
-  tier === '혼천' ? [{ tier, sub: 0, need: NEED.혼천[0] }] : NEED[tier].map((need, i) => ({ tier, sub: i + 1, need })),
+export const STEPS: RankStep[] = TIERS.flatMap((tier) =>
+  TABLE[tier].map(([start, need], i): RankStep => ({ tier, sub: tier === '혼천' ? 0 : i + 1, start, need })),
 );
 export const TOP = STEPS.length - 1;
 
-/** 반장전 순위 보너스 [1위, 2위, 3위, 4위] */
-const BONUS: Record<Tier, number[]> = {
-  초심: [30, 15, 5, 0],
-  작사: [35, 15, 0, -10],
-  작걸: [40, 20, 0, -30],
-  // 위로 갈수록 평균 성적이면 제자리(작성) 또는 조금씩 내려간다(혼천): 혼천은 잘 둬야 버틴다
-  작호: [45, 20, 0, -55],
-  작성: [50, 20, 0, -75],
-  혼천: [55, 20, 0, -90],
+/** 1~3위 순위 점수(우마 포함). 혼천은 혼주 [1위, 2위, 3위, 4위] */
+const PLACE: Record<GameLength, Record<Tier, number[]>> = {
+  hanchan: {
+    초심: [35, 15, -5], 작사: [55, 25, -5], 작걸: [95, 45, -5], 작호: [125, 60, -5], 작성: [135, 65, -5],
+    혼천: [0.5, 0.2, -0.2, -0.5],
+  },
+  tonpu: {
+    초심: [25, 10, -5], 작사: [35, 15, -5], 작걸: [55, 25, -5], 작호: [70, 35, -5], 작성: [75, 35, -5],
+    혼천: [0.3, 0.1, -0.1, -0.3],
+  },
+};
+/** 4위 순위 점수(우마 포함), 초심1 ~ 작성3 */
+const LAST: Record<GameLength, number[]> = {
+  hanchan: [-15, -15, -15, -35, -55, -75, -95, -115, -135, -180, -195, -210, -225, -240, -255],
+  tonpu: [-15, -15, -15, -25, -35, -45, -55, -65, -75, -95, -105, -115, -125, -135, -145],
+};
+/** 그 단계의 순위 점수 [1위, 2위, 3위, 4위] */
+export const placePoints = (i: number, length: GameLength): number[] => {
+  const p = PLACE[length][STEPS[i].tier];
+  return i === TOP ? p : [...p, LAST[length][i]];
 };
 
-export const startPts = (i: number) => (i === TOP ? 0 : Math.floor(STEPS[i].need / 2));
+const MAX_LV = 20;
+export const startPts = (i: number) => STEPS[i].start;
 export const stepName = (i: number) => (STEPS[i].sub ? `${STEPS[i].tier} ${STEPS[i].sub}` : STEPS[i].tier);
 export const tierIndex = (i: number) => TIERS.indexOf(STEPS[i].tier);
 
@@ -57,36 +74,56 @@ export interface RankState {
   games: number;
   /** 도달한 가장 높은 단계 */
   peak: number;
+  /** 혼천 Lv (혼천일 때만) */
+  lv?: number;
+  /** 포인트 체계 버전. 없으면 작혼식으로 바꾸기 전 저장 */
+  v?: number;
 }
 
 export const RANK_KEY = 'saebyeokjak.rank';
-/** 새로 시작: 초심 1 은 0점부터, 다른 단위를 골라 시작하면 그 단위의 시작 포인트(절반)부터 */
-export const newRank = (i = 0): RankState => ({ i, pts: i === 0 ? 0 : startPts(i), games: 0, peak: i });
+/** 새로 시작: 고른 단위의 시작 포인트부터 */
+export const newRank = (i = 0): RankState => ({ i, pts: startPts(i), games: 0, peak: i, ...(i === TOP && { lv: 1 }), v: 2 });
+
+/** 작혼식으로 바꾸기 전의 승단 포인트 */
+const OLD_NEED = [40, 60, 80, 120, 160, 200, 280, 320, 360, 440, 500, 560, 700, 800, 900, 300];
+
+/** 예전 포인트를 작혼식으로: 단위는 그대로, 승단까지 채운 비율도 그대로 */
+function migrate(r: RankState): RankState {
+  if ((r.v ?? 1) >= 2) return r;
+  const old = OLD_NEED[r.i];
+  const { need } = STEPS[r.i];
+  if (r.i === TOP) {
+    const lv = Math.min(MAX_LV, 1 + Math.floor(r.pts / old));
+    return { ...r, lv, pts: Math.round(((r.pts % old) / old) * need * 10) / 10, v: 2 };
+  }
+  // 한 판도 안 뒀으면 그 단위의 시작 포인트
+  const pts = r.games ? Math.min(need - 1, Math.round((r.pts / old) * need)) : startPts(r.i);
+  return { ...r, pts, v: 2 };
+}
 
 export function loadRank(get: (k: string) => string | null): RankState {
   try {
     const r = JSON.parse(get(RANK_KEY) || 'null');
-    if (r && typeof r.i === 'number' && STEPS[r.i]) {
-      // 예전 기본값(초심 1 · 20점 · 0판)은 새 기본값(0점)으로
-      if (r.i === 0 && r.games === 0 && r.pts === startPts(0)) r.pts = 0;
-      return { ...newRank(r.i), ...r };
-    }
+    if (r && typeof r.i === 'number' && STEPS[r.i]) return migrate({ games: 0, peak: r.i, pts: 0, ...r });
   } catch {
     /* 깨진 값이면 처음부터 */
   }
   return newRank();
 }
 
-/** 한 판의 랭크 포인트 */
+/** 한 판의 랭크 포인트 (혼천은 혼주) */
 export function gamePoints(i: number, place: number, finalScore: number, length: GameLength): number {
-  const bonus = BONUS[STEPS[i].tier][place - 1];
-  const b = length === 'tonpu' ? bonus / 2 : bonus;
-  return Math.round((finalScore - 25000) / 1000 + b);
+  const p = placePoints(i, length)[place - 1];
+  return i === TOP ? p : Math.ceil((finalScore - 25000) / 1000) + p;
 }
+
+const UMA = [15, 5, -5, -15];
+/** 결과 창의 우마 포함 점수. 작혼처럼 25,000점 기준 (엔진이 주는 point 는 30,000점 반환 기준이라 쓰지 않는다) */
+export const umaPoint = (place: number, finalScore: number) => (finalScore - 25000) / 1000 + UMA[place - 1];
 
 export interface RankChange {
   before: { i: number; pts: number };
-  after: { i: number; pts: number };
+  after: { i: number; pts: number; lv?: number };
   delta: number;
   promoted: boolean;
   demoted: boolean;
@@ -96,16 +133,24 @@ export interface RankChange {
 export function applyGame(r: RankState, place: number, finalScore: number, length: GameLength): { state: RankState; change: RankChange } {
   const delta = gamePoints(r.i, place, finalScore, length);
   let i = r.i;
-  let pts = r.pts + delta;
+  let pts = Math.round((r.pts + delta) * 10) / 10;
+  let lv = r.lv ?? 1;
   let promoted = false, demoted = false;
   if (i === TOP) {
-    if (pts < 0) {
+    if (pts >= STEPS[TOP].need) {
+      pts = lv < MAX_LV ? startPts(TOP) : STEPS[TOP].need;
+      lv = Math.min(MAX_LV, lv + 1);
+    } else if (pts < 0 && lv > 1) {
+      lv--;
+      pts = startPts(TOP);
+    } else if (pts < 0) {
       i = TOP - 1;
       pts = startPts(i);
       demoted = true;
     }
   } else if (pts >= STEPS[i].need) {
     i++;
+    lv = 1;
     pts = startPts(i);
     promoted = true;
   } else if (pts < 0) {
@@ -118,12 +163,14 @@ export function applyGame(r: RankState, place: number, finalScore: number, lengt
       demoted = true;
     }
   }
-  const state = { ...r, i, pts, games: r.games + 1, peak: Math.max(r.peak, i) };
-  return { state, change: { before: { i: r.i, pts: r.pts }, after: { i, pts }, delta, promoted, demoted } };
+  const top = i === TOP ? { lv } : {};
+  const { lv: _, ...rest } = r;
+  const state: RankState = { ...rest, i, pts, ...top, games: r.games + 1, peak: Math.max(r.peak, i) };
+  return { state, change: { before: { i: r.i, pts: r.pts }, after: { i, pts, ...top }, delta, promoted, demoted } };
 }
 
-/** 혼천 Lv (혼천 포인트가 쌓일수록) */
-export const celestialLv = (r: RankState) => (r.i === TOP ? 1 + Math.floor(r.pts / STEPS[TOP].need) : 0);
+/** 혼천 Lv (혼천이 아니면 0) */
+export const celestialLv = (r: { i: number; lv?: number }) => (r.i === TOP ? r.lv ?? 1 : 0);
 
 /**
  * 단계별 상대: 한 단계 오를 때마다 조금씩 세진다.

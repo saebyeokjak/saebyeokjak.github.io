@@ -603,6 +603,15 @@ body.show-corners .tile:not(.side) .glyph { transform: translate(6%, 7%) scale(0
 .rc-opt.on { outline: 2px solid #ffb27a; }
 .link-btn { background: none; color: var(--ink-dim); font-size: 13px; text-decoration: underline; margin-top: 10px; }
 
+.rc-rule { margin-top: 12px; font-size: 13px; }
+.rc-rule summary { cursor: pointer; color: var(--ink-dim); padding: 6px 0; }
+.rc-rule table { width: 100%; border-collapse: collapse; margin: 4px 0 8px; font-variant-numeric: tabular-nums; }
+.rc-rule th, .rc-rule td { padding: 5px 4px; text-align: center; white-space: nowrap; }
+.rc-rule thead th, .rc-rule tbody th { color: var(--ink-dim); font-weight: 600; }
+.rc-rule td { font-weight: 800; }
+.rc-rule td.plus { color: #8ff0c4; }
+.rc-rule td.minus { color: #ff8da1; }
+
 /* 최종 결과의 랭크 변화 */
 .final-rank { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 10px 0 4px; font-weight: 800; }
 .fr-delta.plus { color: #8ff0c4; }

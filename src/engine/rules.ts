@@ -9,7 +9,7 @@ export const LENGTH_LABEL: Record<GameLength, string> = {
 
 /**
  * 작혼 단위전에 맞춘 규칙.
- * 25,000점 시작 / 30,000점 반환, 적도라 3장, 쿠이탕 있음, 쿠이카에 없음,
+ * 25,000점 시작 / 1위가 30,000점 이상이어야 종료, 적도라 3장, 쿠이탕 있음, 쿠이카에 없음,
  * 더블론 있음(트리플론은 유국), 들통 종료, 올라스 1등 친 종료, 서입(서든데스).
  */
 export function makeRule(length: GameLength) {

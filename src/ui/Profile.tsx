@@ -1,9 +1,10 @@
 /**
  * 프로필: 단위 배지와 포인트, 시작 단위 고르기(랭크전 전에만), 내 성적.
  */
+import { LENGTH_LABEL } from '../engine/rules.ts';
 import { useState } from 'preact/hooks';
 import type { HistoryEntry } from '../engine/session.ts';
-import { STEPS, stepName, celestialLv, type RankState } from '../rank.ts';
+import { STEPS, TOP, stepName, celestialLv, placePoints, type RankState } from '../rank.ts';
 import { RankBadge, RankBar } from './RankBadge.tsx';
 import { StatsBody } from './Stats.tsx';
 import { diagnose, loadStyleStats, STYLE_NAME, DIAG_MIN, DIAG_FULL } from '../diagnosis.ts';
@@ -70,6 +71,20 @@ export function ProfileScreen({ history, rank, onBack, onStartRank, onReview, on
           <span>랭크전 {rank.games}판</span>
           <span>최고 <RankBadge i={rank.peak} size="sm" /></span>
         </div>
+        <details class="rc-rule">
+          <summary>포인트 계산 방법 (작혼식)</summary>
+          <table>
+            <thead><tr><th>{stepName(rank.i)}</th><th>1위</th><th>2위</th><th>3위</th><th>4위</th></tr></thead>
+            <tbody>
+              {(['hanchan', 'tonpu'] as const).map((l) => (
+                <tr key={l}><th>{LENGTH_LABEL[l]}</th>{placePoints(rank.i, l).map((p, k) => <td key={k} class={p > 0 ? 'plus' : 'minus'}>{p > 0 ? '+' : '−'}{Math.abs(p)}</td>)}</tr>
+              ))}
+            </tbody>
+          </table>
+          <p class="note">{rank.i === TOP
+            ? '혼천은 점수와 상관없이 순위로만 혼주가 오르내려요. 20이 되면 Lv이 오르고, 0보다 작아지면 내려가요.'
+            : '여기에 (내 점수 − 25,000) ÷ 1,000을 올림해서 더해요. 단위가 오를수록 4위가 더 많이 깎여요.'}</p>
+        </details>
         {!inGame && fresh && !choosing && (
           <div class="rc-start">
             <p class="note">아직 랭크전을 두지 않았어요. 실력에 맞는 단위에서 시작할 수 있어요.</p>
@@ -81,7 +96,7 @@ export function ProfileScreen({ history, rank, onBack, onStartRank, onReview, on
         )}
         {choosing && (
           <div class="rc-choose">
-            <p class="note">{fresh ? '어디서 시작할까요? 단위가 높을수록 상대가 강해요.' : '랭크전을 초기화하고 시작할 단위를 고르세요. 초심 1은 0점부터, 다른 단위는 그 단위의 절반 포인트부터 시작해요.'}</p>
+            <p class="note">{fresh ? '어디서 시작할까요? 단위가 높을수록 상대가 강해요.' : '랭크전을 초기화하고 시작할 단위를 고르세요. 초심은 0점부터, 다른 단위는 그 단위의 시작 포인트(승단 포인트의 절반)부터 시작해요.'}</p>
             <div class="rc-grid">
               {STEPS.map((_, i) => (
                 <button key={i} class={'rc-opt' + (i === rank.i ? ' on' : '')} onClick={() => pick(i)}>

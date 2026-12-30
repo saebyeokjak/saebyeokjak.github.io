@@ -47,7 +47,7 @@ export function App() {
   const rankedConfig = (length: GameLength): GameConfig => ({
     length, opponents: rankedOpponents(rankRef.current.i), ranked: { step: rankRef.current.i },
   });
-  /** 진행 중인 랭크전을 버리고 새로 시작하면 4위(점수 변동 없음)로 처리한다 */
+  /** 진행 중인 랭크전을 버리고 새로 시작하면 4위(25,000점, 순위 점수만)로 처리한다 */
   const abandonRanked = (sv: SaveData | null) => {
     if (!sv?.config.ranked) return;
     setRank(applyGame(rankRef.current, 4, 25000, sv.config.length).state);
@@ -390,7 +390,7 @@ function Home({ save, history, settings, onSeats, onResume, onStart, onProfile, 
           <RankBadge i={rank.i} size="md" lv={celestialLv(rank)} />
           <RankBar r={rank} />
         </div>
-        <p class="note">단위에 맞춰 상대가 정해지고, 순위와 점수로 포인트가 오르내려요. 랭크전에서는 추천이 꺼집니다.</p>
+        <p class="note">단위에 맞춰 상대가 정해지고, 작혼과 같은 방식으로 순위와 점수에 따라 포인트가 오르내려요. 랭크전에서는 추천이 꺼집니다.</p>
         <button class="big primary" onClick={() => onRanked(length)}>랭크전 시작</button>
       </section>
 

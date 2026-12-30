@@ -17,12 +17,11 @@ export function RankBadge({ i, size = 'md', lv }: { i: number; size?: 'sm' | 'md
 export function RankBar({ r }: { r: RankState }) {
   const need = STEPS[r.i].need;
   const top = r.i === TOP;
-  const shown = top ? r.pts % need : r.pts;
   return (
     <div class="rank-progress">
-      <div class="rp-track"><div class={'rp-fill ' + tierClass(r.i)} style={{ width: Math.min(100, (shown / need) * 100) + '%' }} /></div>
+      <div class="rp-track"><div class={'rp-fill ' + tierClass(r.i)} style={{ width: Math.min(100, (r.pts / need) * 100) + '%' }} /></div>
       <div class="rp-text">
-        {top ? `혼천 Lv${celestialLv(r)} · ${shown} / ${need}` : `${r.pts} / ${need} pt`}
+        {top ? `혼천 Lv${celestialLv(r)} · 혼주 ${r.pts} / ${need}` : `${r.pts} / ${need} pt`}
       </div>
     </div>
   );

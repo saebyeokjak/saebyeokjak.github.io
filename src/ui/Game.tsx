@@ -14,7 +14,7 @@ import { currentWaits, waitsAfterDiscard, shantenText, type Wait, type WaitInfo 
 import { playSound, unlockAudio } from './sound.ts';
 import { applyOrientation, canLockOrientation, type OrientationMode } from './orientation.ts';
 import { RankBadge } from './RankBadge.tsx';
-import { STEPS, stepName, loadRank } from '../rank.ts';
+import { STEPS, stepName, loadRank, umaPoint, celestialLv } from '../rank.ts';
 import type { Opponent } from '../engine/session.ts';
 
 interface Layout {
@@ -1086,17 +1086,17 @@ function FinalDialog({ paipu, names, icons, opps, rankChange, achv, onNext, onHo
       <div class="dialog final">
         <div class="d-title"><span class="how">대국 종료</span></div>
         <div class="ranking">
-          {order.map((id) => (
+          {order.map((id) => { const pt = umaPoint(paipu.rank[id], paipu.defen[id]); return (
             <div class={'rank-row' + (id === 0 ? ' me' : '')} key={id}>
               <span class="rank">{paipu.rank[id]}위</span>
               <span class="name">{icons[id]} {names[id]}</span>
               <span class="defen">{fmt(paipu.defen[id])}</span>
-              <span class={'pt ' + (+paipu.point[id] >= 0 ? 'plus' : 'minus')}>{+paipu.point[id] > 0 ? '+' : ''}{paipu.point[id]}</span>
+              <span class={'pt ' + (pt >= 0 ? 'plus' : 'minus')}>{pt > 0 ? '+' : ''}{pt.toFixed(1)}</span>
               {opps[id] && (
                 <span class="tags">{opponentTags(opps[id]!, true).join(' · ')}{opps[id]!.hidden?.length ? ' 🎲' : ''}</span>
               )}
             </div>
-          ))}
+          ); })}
         </div>
         {achv.length > 0 && (
           <div class="final-achv">
@@ -1106,7 +1106,7 @@ function FinalDialog({ paipu, names, icons, opps, rankChange, achv, onNext, onHo
         )}
         {rankChange && (
           <div class="final-rank">
-            <RankBadge i={rankChange.after.i} size="sm" />
+            <RankBadge i={rankChange.after.i} size="sm" lv={celestialLv(rankChange.after)} />
             <span class={'fr-delta ' + (rankChange.delta >= 0 ? 'plus' : 'minus')}>
               {rankChange.delta >= 0 ? '+' : ''}{rankChange.delta} pt
             </span>
