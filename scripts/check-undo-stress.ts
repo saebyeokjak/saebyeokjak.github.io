@@ -79,7 +79,7 @@ while (undos < UNDOS && Date.now() < end && !s.ended) {
     s.human.respond(o.length && Math.random() < 0.6 ? { fulou: pick(o) } : undefined);
   } else s.human.respond();
 }
-for (let n = 0; n < 200 && s.data.unjudged?.length; n++) await sleep(50);
+for (const until = Date.now() + 60000; s.data.unjudged?.length && Date.now() < until;) await sleep(50); // 느린 PC 에서는 밀린 계산이 오래 걸린다
 await sleep(700);
 const missed = [...decided].filter((i) => !truth.some((t) => t.i === i));
 if (missed.length || s.data.unjudged?.length) { fails++; console.log('FAIL 판정이 빠진 수', missed, '기다리는 중', s.data.unjudged); }

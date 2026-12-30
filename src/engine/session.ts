@@ -89,6 +89,9 @@ export const MISTAKE_RATE = { 1: 0.3, 2: 0.18, 3: 0.09 } as const;
 export const FOLD_RATE = { 1: 0.2, 2: 0.55, 3: 1 } as const;
 export const usesMiai = (o: Opponent) => o.level === 'mid' || o.level === 'expert';
 
+/** 상대 MIAI 의 답을 한 수에 기다리는 시간(ms). 넘으면 그 수는 kobalab AI 가 둔다 */
+const OPPONENT_WAIT = 8000;
+
 function createOpponent(o: Opponent, length: GameLength, miai?: MiaiBackend): any {
   if (o.level === 'intro') return new LegacyAI();
   if (usesMiai(o) && miai) {
@@ -98,7 +101,7 @@ function createOpponent(o: Opponent, length: GameLength, miai?: MiaiBackend): an
       habit: o.habit ?? 'none',
       power: o.power ?? 2,
       eastOnly: length === 'tonpu',
-    });
+    }, OPPONENT_WAIT);
   }
   if (o.level === 'beginner' && o.guard && o.guard < 3) return new SoftAI(FOLD_RATE[o.guard]);
   return new AI();
@@ -382,6 +385,7 @@ export class GameSession {
     }
     const inners = [opts.seat0 ?? this.human, ...cfg.opponents.map((o) => createOpponent(o, cfg.length, opts.miai))];
     this.inners = inners;
+    for (const p of inners) if (p instanceof MiaiPlayer) p.onDown = () => this.emit();
     const proxies = inners.map((p, i) => new SeatProxy(p, this.data.replies[i], this, i === 0 && !opts.seat0).setSeat(i));
 
     const self = this;
@@ -418,6 +422,12 @@ export class GameSession {
   }
 
   get config() { return this.data.config; }
+
+  /** 이 상대의 MIAI 가 끊겨 초보 AI 가 대신 두고 있는가 */
+  miaiDown(id: number): boolean {
+    const p = this.inners[id];
+    return p instanceof MiaiPlayer && p.down;
+  }
 
   subscribe(fn: () => void) {
     this.listeners.add(fn);

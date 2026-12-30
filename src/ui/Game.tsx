@@ -209,17 +209,19 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
               {settings.showOppInfo
                 ? <span class="opp-tags">{opponentTags(opps[id]!, reveal).join(' · ')}</span>
                 : <LevelTag o={opps[id]!} reveal={reveal} />}
+              {session.miaiDown(id) && <b class="miai-down">⚠ MIAI 끊김</b>}
               {model.player_id[0] === id && <b class="oya-badge">오야</b>}
             </span>
           ))}
         </div>
       )}
-      {!portrait && settings.showOppInfo && (
+      {!portrait && (settings.showOppInfo || opp.some((id) => session.miaiDown(id))) && (
         <div class="opp-info-float">
-          {opp.map((id, i) => (
+          {opp.map((id, i) => (settings.showOppInfo || session.miaiDown(id)) && (
             <div class="oif-row" key={id}>
               <em>{['하가', '대면', '상가'][i]}</em> {icons[id]}
-              <span>{opponentTags(opps[id]!, reveal).join(' · ')}</span>
+              {settings.showOppInfo && <span>{opponentTags(opps[id]!, reveal).join(' · ')}</span>}
+              {session.miaiDown(id) && <b class="miai-down">⚠ MIAI 끊김</b>}
             </div>
           ))}
         </div>

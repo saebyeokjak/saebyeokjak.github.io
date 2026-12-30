@@ -18,11 +18,14 @@ const serial = <T,>(fn: () => Promise<T>): Promise<T> => {
 async function start(m: any): Promise<MiaiEngine> {
   const bytes = await downloadModel(m.modelUrl, m.id);
   const eng = await MiaiEngine.load(m.wasmUrl, bytes);
+  postMessage({ kind: 'stage', stage: 'gpu' });
   if (m.gpu !== false && (await WebGpuMikiriBackend.isSupported())) {
     try {
       const pkg = parseMikiriPackage(bytes);
       const wgsl = await (await fetch(m.wgslUrl)).text();
       const gpu = await WebGpuMikiriBackend.create(pkg, wgsl);
+      // 화면이 꺼지는 등으로 GPU 를 빼앗기면 계산이 끝없이 답하지 않을 수 있다: 화면 쪽에 바로 알린다
+      void (gpu as any).device?.lost?.then((i: any) => postMessage({ kind: 'lost', reason: `${i?.reason ?? ''} ${i?.message ?? ''}`.trim() }));
       const a = pkg.manifest.actor;
       eng.useGpu({
         actions: a.actions,
@@ -38,12 +41,35 @@ async function start(m: any): Promise<MiaiEngine> {
   return eng;
 }
 
+/** 한 국을 처음부터 다시 보면 오래 걸릴 수 있어서 조금씩 나눠 하며 살아 있다고 알린다 */
+const CHUNK = 12;
+async function feed(eng: MiaiEngine, sid: number, events: any[], withOutcome: boolean) {
+  let from = 0;
+  while (events.length - from > CHUNK) {
+    let to = from + CHUNK;
+    if (events[to - 1].type === 'reach') to++; // 리치 선언과 버림패는 붙여서 넣는다
+    if (to >= events.length) break;
+    await eng.feedAny(sid, events.slice(from, to));
+    postMessage({ kind: 'alive' });
+    from = to;
+  }
+  return eng.feedAny(sid, events.slice(from), withOutcome);
+}
+
+/** 예전 버전의 모델은 지운다 */
+async function dropOld(cache: Cache, url: string) {
+  for (const k of await cache.keys()) if (k.url !== url) await cache.delete(k);
+}
+
 async function downloadModel(url: string, id: number): Promise<Uint8Array> {
   let cache: Cache | null = null;
   try {
     cache = await caches.open(MODEL_CACHE);
     const hit = await cache.match(url);
-    if (hit) return new Uint8Array(await hit.arrayBuffer());
+    if (hit) {
+      void dropOld(cache, url).catch(() => {});
+      return new Uint8Array(await hit.arrayBuffer());
+    }
   } catch {
     cache = null;
   }
@@ -72,6 +98,7 @@ async function downloadModel(url: string, id: number): Promise<Uint8Array> {
   }
   if (cache) {
     try {
+      await dropOld(cache, url);
       await cache.put(url, new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } }));
     } catch {
       /* 저장 공간이 부족하면 다음에 다시 받는다 */
@@ -99,7 +126,7 @@ self.onmessage = async (e: MessageEvent) => {
       case 'feed': {
         const eng = await engine!;
         const t = performance.now();
-        const value = await serial(() => eng.feedAny(m.sid, m.events, !!m.withOutcome));
+        const value = await serial(() => feed(eng, m.sid, m.events, !!m.withOutcome));
         postMessage({ id: m.id, ok: true, value, ms: performance.now() - t });
         return;
       }

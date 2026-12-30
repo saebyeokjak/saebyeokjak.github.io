@@ -272,7 +272,7 @@ function Prep({ phase, onDownload, onFallback, onCancel }: {
         <div class="d-title"><span class="how">MIAI 준비</span></div>
         {phase === 'ask' && (
           <>
-            <p class="note">중급·고수 AI(MIAI) 모델을 처음 한 번 내려받습니다. 약 {MODEL_MB}MB라서 와이파이를 권해요. 받은 뒤에는 이 기기에 저장돼 다시 받지 않습니다.</p>
+            <p class="note">중급·고수 AI(MIAI) 모델을 내려받습니다(처음이거나 새 모델이 나왔을 때 한 번). 약 {MODEL_MB}MB라서 와이파이를 권해요. 받은 뒤에는 이 기기에 저장돼 다시 받지 않습니다.</p>
             <div class="final-btns">
               <button class="secondary" onClick={onCancel}>취소</button>
               <button class="primary" onClick={onDownload}>내려받기</button>

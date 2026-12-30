@@ -37,6 +37,8 @@ AI 3명과 끝없이 두는 4인 리치마작 웹앱 (휴대폰 홈 화면에 �
 - WebGPU가 되면 신경망 계산은 GPU, 안 되면 WebAssembly(CPU). 주소 끝에 `?cpu` 를 붙이면 CPU로 강제.
 - 측정(이 PC): GPU 한 수 평균 약 0.09초, CPU 약 0.6초. GPU와 CPU 결과 확률 일치 확인.
 - MIAI가 실패하거나 둘 수 없는 수를 내면 그 자리에 같이 돌고 있는 kobalab AI가 대신 둔다.
+  상대 자리는 8초 안에 답이 없어도 그 수를 kobalab AI가 두고, 멈춘 엔진은 스스로 다시 켠다. 그동안 그 상대 이름 옆에 "MIAI 끊김"이 보인다.
+  끊긴 기록은 `saebyeokjak.miaiLog`에 남아 백업 파일에 함께 들어간다.
 
 ## 배포 (GitHub Pages)
 - `main` 브랜치에 올리면 `.github/workflows/deploy.yml` 이 빌드해서 GitHub Pages 에 자동 게시한다.
@@ -73,6 +75,6 @@ Emscripten 필요. nanomena/mikiri 저장소의 `bindings/web/build_wasm.sh` 에
 ## 라이선스 메모
 - @kobalab/majiang-core, @kobalab/majiang-ai: MIT (Satoshi Kobayashi)
 - Mikiri 엔진·웹 SDK: MIT (nanomena) — `public/miai/MIKIRI-LICENSE.txt`, `src/ai/mikiri/LICENSE`
-- MIAI 모델 riichi-4p-2612: Miai Model License 1.0 — `public/miai/MODEL-LICENSE.txt`.
+- MIAI 모델 riichi-4p-2613: Miai Model License 1.0 — `public/miai/MODEL-LICENSE.txt`.
   홈 화면 아래에 "Miai Mahjong by nanomena" 와 https://riichi.miai.moe/ 표기. 수정하지 않은 원본 가중치.
 - 패 그림: CC0

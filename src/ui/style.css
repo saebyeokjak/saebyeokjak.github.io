@@ -402,6 +402,8 @@ body.show-corners .tile:not(.side) .glyph { transform: translate(6%, 7%) scale(0
 .lv-tag.mid { background: #3b63d6; color: #fff; }
 .lv-tag.beginner { background: #2f9e6a; color: #fff; }
 .lv-tag.intro { background: #7d8aa6; color: #fff; }
+/* MIAI 가 끊겨 초보 AI 가 대신 두는 중 */
+.miai-down { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 8px; margin-left: 4px; background: #c2413b; color: #fff; }
 .opp-info { display: grid; gap: 6px; margin: 4px 0 10px; }
 .opp-info-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 14px; }
 .opp-info-row .tags { display: flex; gap: 4px; flex-wrap: wrap; }

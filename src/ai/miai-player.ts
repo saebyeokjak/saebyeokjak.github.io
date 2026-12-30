@@ -116,6 +116,9 @@ function dangerMap(td: { physical_tiles: number; opponents: number; classes: num
 
 const sameMultiset = (a: string[], b: string[]) => a.slice().sort().join() === b.slice().sort().join();
 
+/** 늦고 있을 때 한 수에 기다리는 시간(ms) */
+const LATE_WAIT = 1500;
+
 /** 버릇 강도별로 버릇대로 둘 확률: 약 / 중 / 강 */
 const HABIT_CHANCE = [0, 0.35, 0.65, 0.9];
 
@@ -133,6 +136,15 @@ export class MiaiPlayer {
   private restartedFor: MjaiEvent[] | null = null;
   private pendingReach = -1;
   private disposed = false;
+  /** 답을 기다리다 넘어간 계산이 아직 끝나지 않았다 */
+  private late = false;
+  /** 지금 MIAI 가 답하지 못해 kobalab AI 가 대신 두고 있다(화면 표시용) */
+  down = false;
+  onDown?: () => void;
+  /** 늦어서 kobalab AI 가 대신 둔 횟수 */
+  timeouts = 0;
+  /** 이만큼(ms) 답이 없으면 대국이 멈추지 않게 kobalab AI 의 수로 넘어간다. 0 이면 끝까지 기다린다(추천·평가) */
+  private patience: number;
   /** 남의 타패·가깡에 대해 미리 계산한 선택지 */
   claim: { p: string; ron: boolean; chi: string[]; peng: string[]; gang: string[] } | null = null;
   /** 이번 쯔모가 영상(깡 뒤) 쯔모인가 */
@@ -162,9 +174,16 @@ export class MiaiPlayer {
   /** 점검용: MIAI 후보를 하나도 못 쓸 때 */
   onFallback?: (info: unknown) => void;
 
-  constructor(backend: MiaiBackend, style: MiaiStyle) {
+  constructor(backend: MiaiBackend, style: MiaiStyle, patience = 0) {
+    this.patience = patience;
     this.backend = backend;
     this.style = style;
+  }
+
+  private setDown(v: boolean) {
+    if (this.down === v) return;
+    this.down = v;
+    if (!this.disposed) this.onDown?.();
   }
 
   dispose() {
@@ -195,10 +214,33 @@ export class MiaiPlayer {
     const log = this.log;
     const upto = log.length;
     const outcome = this.wantDanger && decide === 'turn';
-    const job = this.chain.then(() => this.run(legal, log, upto, outcome));
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const job = this.chain.then(async () => {
+      if (settled) return null; // 이미 넘어간 수: 이벤트는 다음 계산 때 함께 들어간다
+      const r = await this.run(legal, log, upto, outcome);
+      this.late = false;
+      this.setDown(false);
+      return r;
+    });
     this.chain = job.catch(() => {});
+    if (this.patience) {
+      // 이미 늦고 있으면 매번 오래 기다리지 않는다. MIAI 가 따라잡으면 다시 MIAI 가 둔다
+      timer = setTimeout(() => {
+        settled = true;
+        this.late = true;
+        this.timeouts++;
+        this.setDown(true);
+        this.lastSource = 'kobalab';
+        this.lastError = 'MIAI 응답이 늦음';
+        if (!this.disposed) cb(backupReply);
+      }, this.late ? LATE_WAIT : this.patience);
+    }
     job.then(
       (r) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
         if (r === null) this.fallbacks++;
         this.lastSource = r === null ? 'kobalab' : 'miai';
         this.lastError = null;
@@ -206,6 +248,10 @@ export class MiaiPlayer {
       },
       (e) => {
         this.failures++;
+        this.setDown(true);
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
         this.lastSource = 'kobalab';
         this.lastCands = null;
         this.lastDanger = null;

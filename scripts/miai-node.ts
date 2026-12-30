@@ -12,7 +12,7 @@ const realFetch = globalThis.fetch;
 
 export async function loadNodeEngine() {
   const dir = new URL('../public/miai/', import.meta.url);
-  const bytes = readFileSync(fileURLToPath(new URL('riichi-4p-2612.safetensors', dir)));
+  const bytes = readFileSync(fileURLToPath(new URL('riichi-4p-2613.safetensors', dir)));
   return MiaiEngine.load(new URL('mikiri.mjs', dir).href, new Uint8Array(bytes));
 }
 
