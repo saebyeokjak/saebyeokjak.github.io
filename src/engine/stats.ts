@@ -25,43 +25,6 @@ export interface GameStats {
   pingjuTenpai: number;
 }
 
-/** AI 가 본 내 판단: 내 수가 AI 의 1순위와 같았는지 */
-export interface EvalStats {
-  n: number;
-  agree: number;
-  /** 그중 MIAI 가 판단한 수. 지금은 늘 n 과 같다(예전 기록에는 kobalab 이 판단한 수가 섞여 있다) */
-  miai: number;
-  /** MIAI 가 판단한 수 중 일치 */
-  agreeMiai?: number;
-  /** MIAI 후보 확률로 매긴 판단 수 (평점·악수율의 분모) */
-  rated?: number;
-  /** 내 수 확률 ÷ 1순위 확률 의 합. 평점 = 평균 × 100 (1순위면 100, 1순위와 비슷하게 본 수면 거의 100) */
-  ratio?: number;
-  /** 내 수가 MIAI 1~3순위 안 */
-  top3?: number;
-  /** 악수: 내 수를 MIAI 가 5% 미만으로 봤다 */
-  bad?: number;
-  /** 내 수 확률의 합 */
-  prob?: number;
-}
-
-/** 악수 기준: MIAI 가 이 확률 미만으로 본 수 */
-export const BAD_PROB = 0.05;
-
-/** 평점·1~3순위율·악수율 (MIAI 로 매긴 판단이 없으면 null) */
-export function ratingOf(e: EvalStats | undefined | null) {
-  if (!e?.rated) return null;
-  return {
-    n: e.rated,
-    rating: ((e.ratio ?? 0) / e.rated) * 100,
-    agree: (e.agreeMiai ?? 0) / Math.max(1, e.miai),
-    top3: (e.top3 ?? 0) / e.rated,
-    bad: (e.bad ?? 0) / e.rated,
-    badN: e.bad ?? 0,
-    avgProb: (e.prob ?? 0) / e.rated,
-  };
-}
-
 export const emptyStats = (): GameStats => ({
   kyoku: 0, hule: 0, huleTsumo: 0, huleDefen: 0, maxHule: 0, dealin: 0, dealinDefen: 0,
   lizhi: 0, lizhiHule: 0, fulou: 0, pingju: 0, pingjuTenpai: 0,
@@ -115,14 +78,4 @@ export function sameDecision(a: Record<string, string> | undefined, b: Record<st
   if (ka[0] !== kb[0]) return false;
   if (a!.fulou || a!.gang) return (a!.fulou ?? a!.gang) === (b!.fulou ?? b!.gang);
   return true;
-}
-
-/** MIAI 일치율로 어림한 실력(참고용) */
-export function estimateRank(rate: number): { name: string; desc: string } {
-  if (rate >= 0.8) return { name: '혼천급', desc: '거의 MIAI처럼 둡니다' };
-  if (rate >= 0.74) return { name: '작성급', desc: '상위권 실력' };
-  if (rate >= 0.68) return { name: '작호급', desc: '탄탄한 중상급' };
-  if (rate >= 0.62) return { name: '작걸급', desc: '기본기가 잡힌 중급' };
-  if (rate >= 0.54) return { name: '작사급', desc: '감이 잡혀 가는 초중급' };
-  return { name: '초심급', desc: '이제부터 쑥쑥' };
 }

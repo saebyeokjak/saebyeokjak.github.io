@@ -37,7 +37,7 @@ export interface AppSettings extends PlaySettings {
   undoButton: boolean;
   /** 손패 자동 정렬 (끄면 뽑은 패가 정렬되지 않고 손패 끝에 남는다) */
   autoSort: boolean;
-  /** 대국 중 AI 일치도·평점 보기 (랭크전 포함) */
+  /** 대국 중 AI 일치율·악수율 보기 (랭크전 포함) */
   showRating: boolean;
   /** 대국 중 상대 수준·성향(타입) 보기 */
   showOppInfo: boolean;

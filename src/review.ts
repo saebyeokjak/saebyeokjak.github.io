@@ -9,6 +9,7 @@ import { makeRule } from './engine/rules.ts';
 import { sameDecision } from './engine/stats.ts';
 import { tileLabel } from './tile-names.ts';
 import { windName } from './engine/rules.ts';
+import { EVAL_BOT, judge, tally, type Judged } from './engine/eval.ts';
 import { mergeCands, probOf, topOf, type Cand } from './cands.ts';
 
 type Reply = Record<string, string> | undefined;
@@ -106,7 +107,7 @@ function myAction(kyoku: any[], i: number, myL: number, kind: 'turn' | 'claim'):
  * bots: 분석할 성향(밸런스만 하면 세 배 빠르다). base: 이미 분석한 결과에 이어 붙일 때
  */
 export async function analyzeGame(paipu: any, length: GameLength, backend: MiaiBackend, onProgress?: (x: number) => void,
-  opts: { bots?: Bot[]; base?: ReviewData } = {}): Promise<ReviewData> {
+  opts: { bots?: Bot[]; base?: ReviewData; full?: boolean } = {}): Promise<ReviewData> {
   const run = opts.bots ?? BOTS;
   const total = paipu.log.reduce((a: number, k: any[]) => a + k.length, 0) * run.length;
   let done = 0;
@@ -141,7 +142,8 @@ export async function analyzeGame(paipu: any, length: GameLength, backend: MiaiB
             const key = k + ':' + i;
             const pt = points.get(key) ?? { k, i, kind: pl.lastKind, mine: myAction(kyoku, i, myL, pl.lastKind), bots: {} };
             const top = pl.lastResult?.top_k ?? [];
-            const cands = pl.lastCands ? mergeCands(pl.lastCands).filter((c, ci) => ci < 8 && (ci === 0 || c.prob >= 0.005)) : undefined;
+            // 저장할 때는 아주 낮은 후보를 덜어 낸다. 채점할 때는 모두 있어야 종류와 선택지 수를 안다
+            const cands = pl.lastCands ? mergeCands(pl.lastCands).filter((c, ci) => opts.full || ci === 0 || c.prob >= 0.005) : undefined;
             pt.bots[bot] = {
               reply,
               prob: top[0]?.prob ?? 0,
@@ -239,4 +241,33 @@ export function agreement(data: ReviewData, only?: Bot[]) {
     }
   }
   return r;
+}
+
+/**
+ * 끝난 대국의 기록을 지금 채점 기준(모델 C)으로 다시 채점한다. 예전 기준으로 남은 전적에서 버튼을 눌렀을 때만 쓴다.
+ * 다른 사람이 먼저 가져가 내 선택을 알 수 없는 순간은 뺀다.
+ */
+export async function reEvaluate(paipu: any, length: GameLength, backend: MiaiBackend, onProgress?: (x: number) => void) {
+  const data = await analyzeGame(paipu, length, backend, onProgress, { bots: [EVAL_BOT], full: true });
+  const list: Judged[] = [];
+  for (const p of data.points) {
+    const pick = p.bots[EVAL_BOT];
+    if (!pick?.cands) continue;
+    const me = myWind(paipu, p.k);
+    const claim = p.kind === 'claim';
+    const next = paipu.log[p.k][p.i + 1];
+    if (claim && !p.mine && ((next?.fulou && next.fulou.l !== me) || (next?.hule && next.hule.l !== me))) continue;
+    const q = paipu.log[p.k][0].qipai;
+    const b = boardAt(paipu, p.k, p.i);
+    const j = judge(pick.cands, p.mine, {
+      claim,
+      oppRiichi: [1, 2, 3].some((r) => b.shoupai[(me + r) % 4]?.lizhi),
+      kyoku: {
+        key: `${q.zhuangfeng}-${q.jushu}-${q.changbang}`,
+        label: `${windName(q.zhuangfeng)} ${q.jushu + 1}국${q.changbang ? ` ${q.changbang}본장` : ''}`,
+      },
+    });
+    if (j) list.push(j);
+  }
+  return tally(list);
 }

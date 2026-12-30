@@ -2,6 +2,7 @@
 //   node scripts/check-undo-stress.ts slow   MIAI 답을 보고 두는 사람 (보통)
 //   node scripts/check-undo-stress.ts late   MIAI 답보다 먼저 두는 사람 (휴대폰에서 답이 늦을 때)
 import { GameSession } from '../src/engine/session.ts';
+import { BAD_PROB } from '../src/engine/eval.ts';
 import { nodeBackend } from './miai-node.ts';
 
 const mode = process.argv[2] ?? 'slow';
@@ -28,11 +29,11 @@ function open(saved?: any) {
   s = new GameSession({ config, saved, storage: store(), speed: 0, settings: { autoHule: true, noCall: false } as any, advisorBackend: miai });
   const at = new Map<any, number>();
   const note = s.noteHumanReply.bind(s), tryE = s.tryEval.bind(s);
-  s.noteHumanReply = (r: any, i: number) => { if (s.evalCur && !at.has(s.evalCur)) at.set(s.evalCur, s.data.replies[0].length - 1); const ev = s.evalCur; note(r, i); if (ev?.aiDecided && ev.asked && !ev.wasRiichi) decided.add(i); };
+  s.noteHumanReply = (r: any, i: number) => { if (s.evalCur && !at.has(s.evalCur)) at.set(s.evalCur, s.data.replies[0].length - 1); const ev = s.evalCur; note(r, i); if (ev?.aiDecided && ev.asked) decided.add(i); };
   s.tryEval = (ev: any) => {
     const was = s.lastJudge;
     tryE(ev);
-    if (s.lastJudge !== was) truth.push({ i: at.get(ev) ?? ev.i, bad: s.lastJudge.p < 0.05, same: s.lastJudge.same, key: ev.kyoku.key, what: JSON.stringify(ev.human ?? '패스') });
+    if (s.lastJudge !== was) truth.push({ i: at.get(ev) ?? ev.i, bad: s.lastJudge.p < BAD_PROB, same: s.lastJudge.same, key: ev.kyoku.key, what: JSON.stringify(ev.human ?? '패스') });
   };
   s.start();
 }

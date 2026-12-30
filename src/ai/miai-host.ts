@@ -2,9 +2,10 @@
  * 화면 쪽에서 MIAI 워커를 다루는 창구. 앱 전체에서 하나만 쓴다.
  */
 import type { MjaiEvent, StepResult } from './miai-core.ts';
+import { MIAI_VERSION } from '../engine/eval.ts';
 import { MiaiUnavailable, type MiaiBackend } from './miai-player.ts';
 
-export const MODEL_FILE = 'riichi-4p-2613.safetensors';
+export const MODEL_FILE = `riichi-4p-${MIAI_VERSION}.safetensors`;
 export const MODEL_MB = 51;
 
 export interface LoadState {

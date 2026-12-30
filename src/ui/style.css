@@ -839,7 +839,7 @@ body.show-corners .tile:not(.side) .glyph { transform: translate(6%, 7%) scale(0
 .q-top-item b { font-size: 11px; }
 .q-top-item em { font-style: normal; font-size: 12px; font-weight: 800; }
 
-/* 좌하단 빠른 설정: 자동 화료 · AI 일치도 · 울기 안 함 · 추천 보기 (추천·샹텐 위) */
+/* 좌하단 빠른 설정: 자동 화료 · AI 일치율 · 울기 안 함 · 추천 보기 (추천·샹텐 위) */
 .side-info .rec-panel, .side-info .waits-panel { order: 0; }
 .side-info .quick-bar { order: 7; }
 .side-info .shanten-chip { order: 8; }
@@ -886,7 +886,7 @@ body.show-corners .tile:not(.side) .glyph { transform: translate(6%, 7%) scale(0
 .miai-get .bar { margin-top: 8px; }
 .miai-get .mb { font-size: 12px; color: var(--ink-dim); margin-top: 4px; text-align: right; }
 
-/* AI 평점 */
+/* AI 평가 */
 .side-info .rating-chip { order: 6; }
 .rating-chip { display: flex; align-items: baseline; gap: 7px; background: rgba(15, 18, 48, 0.85); border: 1px solid rgba(143, 240, 196, 0.45); border-radius: 10px; padding: 4px 9px; font-size: 12px; color: var(--ink-dim); white-space: nowrap; }
 .rating-chip b { color: #8ff0c4; font-size: 13px; }
@@ -896,18 +896,17 @@ body.show-corners .tile:not(.side) .glyph { transform: translate(6%, 7%) scale(0
 .rating-sum .rs-title { font-weight: 800; font-size: 14px; margin-bottom: 6px; }
 .rating-sum .rs-title small { font-weight: 600; color: var(--ink-dim); font-size: 11px; margin-left: 4px; }
 .rating-sum .rs-note { font-size: 13px; color: var(--ink-dim); }
-.rs-grid { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1.2fr; gap: 6px; align-items: end; }
+.rs-grid { display: grid; grid-template-columns: 1fr 1.2fr 1.1fr 0.9fr; gap: 6px; align-items: end; }
 .rs-grid > div { display: flex; flex-direction: column; align-items: center; gap: 1px; }
 .rs-grid b { font-size: 18px; }
-.rs-grid .rs-main b { font-size: 26px; color: #8ff0c4; }
+.rs-grid .rs-main b { font-size: 23px; color: #8ff0c4; }
 .rs-grid em { font-style: normal; font-size: 11px; color: var(--ink-dim); }
-.rs-grid .bad b { color: #ff9a9a; }
+.rs-grid .rs-main.bad b { color: #ff9a9a; }
 .rs-band { font-size: 10px; font-weight: 800; padding: 1px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.14); }
 .rs-band.b5 { background: #4fe3a0; color: #0b2a1c; }
 .rs-band.b4 { background: #7aa2ff; color: #0b1a3a; }
 .rs-band.b3 { background: #c88bff; color: #22103a; }
 .rs-band.b2 { background: #ffb27a; color: #2a1020; }
-.rr-rating { display: block; white-space: nowrap; font-style: normal; color: #8ff0c4; font-size: 0.9em; }
 .achv-head { display: flex; align-items: center; justify-content: space-between; }
 .achv-head .link-btn { font-size: 13px; }
 
@@ -934,7 +933,7 @@ body.show-corners .tile:not(.side) .glyph { transform: translate(6%, 7%) scale(0
 /* 대기패별 역 (리치 · 삼색 · 도라 1 · +쯔모 · 3판 40부) */
 .wp-yaku { display: block; font-size: 10px; color: #c9cbe8; max-width: 190px; white-space: normal; line-height: 1.25; margin-top: 1px; }
 
-/* 방금 둔 수 평가 · 이번 국/전체 평점 */
+/* 방금 둔 수 평가 · 이번 국 일치율 */
 .side-info .last-move { order: 5; }
 .last-move { background: rgba(15, 18, 48, 0.88); border: 1px solid rgba(143, 240, 196, 0.35); border-radius: 10px; padding: 5px 8px; font-size: 12px; color: var(--ink-dim); display: flex; flex-direction: column; gap: 3px; }
 .lm-row { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
@@ -1005,8 +1004,30 @@ body.show-corners .tile:not(.side) .glyph { transform: translate(6%, 7%) scale(0
   border: 1px solid rgba(255, 255, 255, 0.2); font-size: 13px; color: var(--ink); text-align: center;
 }
 
-/* 일치도를 크게, 평점은 곁들여 */
+/* 일치율을 크게 */
 .rating-chip .rc-main { font-size: 15px; }
 .kt-main { font-weight: 900; color: #8ff0c4; }
-.kt-row { grid-template-columns: 1.4fr 0.8fr 1.2fr 0.6fr 0.6fr; }
+.kt-row { grid-template-columns: 1.5fr 1fr 0.9fr 0.7fr 0.7fr; }
 .kyoku-rating em .rc-tier { font-style: normal; }
+
+/* 일치율·악수율: 최근 대국 둘째 줄, 종류별 표, 약점, 등급표 */
+.rr-line { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; padding-top: 3px; font-size: 12.5px; color: var(--ink-dim); }
+.rr-line b { color: #8ff0c4; font-variant-numeric: tabular-nums; }
+.rr-line b.bad { color: #ff9a9a; }
+.ai-grid { grid-template-columns: repeat(3, 1fr); }
+.goal-line { margin: 4px 0 0; font-size: 13px; line-height: 1.5; }
+.goal-line .ok { color: #8ff0c4; font-weight: 700; }
+.ai-h3 { margin: 16px 0 6px; font-size: 14px; }
+.kd-row { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr); gap: 4px; padding: 6px 2px; font-size: 14px; border-top: 1px solid rgba(255, 255, 255, 0.06); font-variant-numeric: tabular-nums; }
+.kd-row.head, .gt-row.head { border-top: none; font-size: 11px; color: var(--ink-dim); font-weight: 700; }
+.kd-row .bad { color: #ff9a9a; font-weight: 800; }
+.kd-row .dim { color: var(--ink-dim); }
+.weak { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; padding: 9px 11px; border-radius: 12px; background: rgba(255, 154, 154, 0.1); font-size: 13px; line-height: 1.5; }
+.weak b { font-size: 15px; color: #ffb3b3; }
+.weak em { font-style: normal; color: var(--ink-dim); }
+.grade-box { margin-top: 12px; }
+.grade-box summary { padding: 8px 0; font-size: 13px; font-weight: 700; cursor: pointer; }
+.gt-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: center; gap: 4px; padding: 6px 4px; font-size: 12px; white-space: nowrap; border-top: 1px solid rgba(255, 255, 255, 0.06); font-variant-numeric: tabular-nums; }
+.gt-row .rs-band { justify-self: start; font-size: 11px; }
+.gt-row.on { background: rgba(143, 240, 196, 0.14); border-radius: 8px; font-weight: 800; }
+.rr-btns { grid-column: 1 / -1; display: flex; gap: 8px; padding-top: 5px; }

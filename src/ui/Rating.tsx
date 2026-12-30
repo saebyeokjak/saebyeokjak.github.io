@@ -1,29 +1,13 @@
 /**
- * MIAI 가 본 내 수. 일치도(1순위와 같은 수의 비율)를 크게, 평점은 곁들여 보여 준다.
- * - 평점: (내 수 확률 ÷ 1순위 확률) 의 평균 × 100. 1순위를 두면 100, 1순위와 비슷하게 본 2순위도 높게 받는다.
- * - 1~3순위율: 3순위 안 / 악수율: MIAI 가 5% 미만으로 본 수
+ * MIAI 가 본 내 수. 일치율과 악수율을 함께 보여 준다 (뜻과 등급표는 engine/eval.ts).
  */
-import { ratingOf, BAD_PROB, type EvalStats } from '../engine/stats.ts';
-import type { KyokuEval, MoveJudge } from '../engine/session.ts';
+import { BAD_PROB, GRADES, gradeOf, ratingOf, type EvalStats, type KyokuEval } from '../engine/eval.ts';
+import type { MoveJudge } from '../engine/session.ts';
 import { Tile } from './tiles.tsx';
 
 const pct = (x: number) => Math.round(x * 100) + '%';
-
-/**
- * 평점 → 이 앱 랭크전 단위 수준 (참고용).
- * 근거: 상대 AI 를 내 자리에 앉혀 같은 방식으로 잰 평점 (scripts/calibrate-rating.ts, 동풍전 3판씩)
- *   (2612 모델로 잰 값. 2613 으로 1~2판씩 다시 재도 순서와 구간이 비슷해 기준은 그대로 둔다)
- *   입문 58.7 · 초보(수비 약) 71.1 · 초보 73.6 · 중급(실수 30%·18%) 96.5
- * 단위별 상대 구성의 평균: 초심 59~63 · 작사 67~72 · 작걸 73~89 · 작호 이상 96 이상.
- * 중급부터는 실수가 있어도 밸런스와 거의 같은 수를 둬서 평점으로는 작호·작성·혼천을 가르지 못한다 → "작호 이상".
- */
-export function ratingBand(r: number): { name: string; cls: string } {
-  if (r >= 92) return { name: '작호 이상', cls: 'b5' };
-  if (r >= 73) return { name: '작걸 수준', cls: 'b4' };
-  if (r >= 65) return { name: '작사 수준', cls: 'b3' };
-  if (r >= 55) return { name: '초심 수준', cls: 'b2' };
-  return { name: '입문 수준', cls: 'b1' };
-}
+/** 일치율·악수율은 등급표와 견줄 수 있게 소수 한 자리까지 */
+export const pct1 = (x: number) => (x * 100).toFixed(1) + '%';
 
 /** 방금 둔 수의 판정 */
 export function judgeOf(j: MoveJudge): { name: string; cls: string } {
@@ -78,7 +62,7 @@ export const ISSUE_TEXT = {
   error: 'MIAI 연결 문제 · 다음 수에서 다시 시도해요',
 };
 
-/** 대국 중 작은 표시: 이번 판 + 이번 국 (누적 평점은 프로필에서만 보여 준다) */
+/** 대국 중 작은 표시: 이번 판 + 이번 국 (누적은 프로필에서만 보여 준다) */
 export function RatingChip({ e, kyoku, issue }: { e: EvalStats | undefined; kyoku?: EvalStats | null; issue?: 'missing' | 'error' | null }) {
   const r = ratingOf(e);
   if (r) {
@@ -86,44 +70,35 @@ export function RatingChip({ e, kyoku, issue }: { e: EvalStats | undefined; kyok
     return (
       <div class="rating-chip col">
         <div class="rc-row">
-          <b class="rc-main">일치 {pct(r.agree)}</b>
-          <span>평점 {r.rating.toFixed(0)}</span>
-          <span class={r.badN ? 'bad' : ''}>악수 {r.badN}</span>
+          <b class="rc-main">일치 {pct1(r.agree)}</b>
+          <span class={r.badN ? 'bad' : ''}>악수 {pct1(r.bad)}</span>
           <em>{r.n}수</em>
         </div>
         {k && (
           <div class="rc-row sub">
-            <span>이번 국 <b>{pct(k.agree)}</b> <em>({k.n}수)</em></span>
+            <span>이번 국 <b>{pct1(k.agree)}</b> · 악수 {k.badN}번 <em>({k.n}수)</em></span>
           </div>
         )}
         {issue && <div class="rc-row sub"><em>{ISSUE_TEXT[issue]}</em></div>}
       </div>
     );
   }
-  return <div class="rating-chip"><span>{issue ? ISSUE_TEXT[issue] : 'AI 일치도: 첫 판단을 기다리는 중'}</span></div>;
+  return <div class="rating-chip"><span>{issue ? ISSUE_TEXT[issue] : 'AI 일치율: 첫 판단을 기다리는 중'}</span></div>;
 }
 
-/** 결과창·프로필: 평점 한 줄 요약 */
-export function RatingSummary({ e, title = '이번 판 AI 평가' }: { e: EvalStats | undefined; title?: string }) {
+/** 결과창·프로필: 일치율·악수율·등급 요약 */
+export function RatingSummary({ e, title = '이번 게임 AI 평가' }: { e: EvalStats | undefined; title?: string }) {
   const r = ratingOf(e);
-  if (!r || r.n < 5) {
-    if (!r) return null;
-    return (
-      <div class="rating-sum">
-        <div class="rs-title">{title}</div>
-        <div class="rs-note">MIAI 일치 {pct(r.agree)} ({r.n}수)</div>
-      </div>
-    );
-  }
-  const band = ratingBand(r.rating);
+  if (!r?.current) return null;
+  const g = gradeOf(r);
   return (
     <div class="rating-sum">
-      <div class="rs-title">{title} <small>{r.n}수 · MIAI 밸런스 기준</small></div>
+      <div class="rs-title">{title} <small>{r.n}수 · MIAI C(4위 회피형) 기준</small></div>
       <div class="rs-grid">
-        <div class="rs-main"><b>{pct(r.agree)}</b><em>일치도</em></div>
-        <div><b>{r.rating.toFixed(0)}</b><span class={'rs-band ' + band.cls}>{band.name}</span><em>평점</em></div>
-        <div><b>{pct(r.top3)}</b><em>1~3순위</em></div>
-        <div class={r.badN ? 'bad' : ''}><b>{pct(r.bad)}</b><em>악수율 ({r.badN}번)</em></div>
+        <div class="rs-main"><b>{pct1(r.agree)}</b><em>일치율</em></div>
+        <div class={'rs-main' + (r.badN ? ' bad' : '')}><b>{pct1(r.bad)}</b><em>악수율 ({r.badN}번)</em></div>
+        <div><span class={'rs-band ' + g.cls}>{g.name}</span><em>수준</em></div>
+        <div><b>{pct(r.top1)}</b><em>1순위 적중</em></div>
       </div>
     </div>
   );
@@ -131,46 +106,81 @@ export function RatingSummary({ e, title = '이번 판 AI 평가' }: { e: EvalSt
 
 /** 결과창: 국별 AI 평가표 */
 export function KyokuTable({ list }: { list: KyokuEval[] | undefined }) {
-  const rows = (list ?? []).filter((k) => k.rated);
+  const rows = (list ?? []).map((k) => ({ k, r: ratingOf(k) })).filter((x) => x.r?.current);
   if (!rows.length) return null;
   return (
     <div class="kyoku-table">
       <div class="kt-title">국별 평가</div>
       <div class="kt-row head">
-        <span>국</span><span>일치</span><span>평점</span><span>악수</span><span>판단</span>
+        <span>국</span><span>일치율</span><span>악수율</span><span>악수</span><span>판단</span>
       </div>
-      {rows.map((k) => {
-        const r = ratingOf(k)!;
-        const band = ratingBand(r.rating);
-        return (
-          <div class="kt-row" key={k.key}>
-            <span>{k.label}</span>
-            <b class="kt-main">{pct(r.agree)}</b>
-            <span class={'kt-rating ' + band.cls}>{r.rating.toFixed(0)} <small>{band.name.replace(' 수준', '')}</small></span>
-            <span class={r.badN ? 'bad' : ''}>{r.badN}</span>
-            <span class="dim">{r.n}수</span>
-          </div>
-        );
-      })}
+      {rows.map(({ k, r }) => (
+        <div class="kt-row" key={k.key}>
+          <span>{k.label}</span>
+          <b class="kt-main">{pct1(r!.agree)}</b>
+          <span class={r!.badN ? 'bad' : ''}>{pct1(r!.bad)}</span>
+          <span class={r!.badN ? 'bad' : ''}>{r!.badN}번</span>
+          <span class="dim">{r!.n}수</span>
+        </div>
+      ))}
     </div>
   );
 }
 
-/** 국 결과창: 이번 국과 지금까지 이 대국의 AI 일치도 (단위 수준은 국·판 단위로만 보여 준다) */
+/** 국 결과창: 이번 국과 지금까지 이 대국의 일치율·악수율 (국 하나는 판단이 적어 등급은 대국 쪽에만) */
 export function KyokuRatingLine({ k, game, gameName }: { k: EvalStats | null | undefined; game: EvalStats | undefined; gameName: string }) {
   const g = ratingOf(game);
   if (!g) return null;
-  const cell = (name: string, r: ReturnType<typeof ratingOf>) => {
-    const band = r && ratingBand(r.rating);
+  const cell = (name: string, r: ReturnType<typeof ratingOf>, grade: boolean) => {
+    const band = r && grade ? gradeOf(r) : null;
     return (
       <div class="kr-cell">
-        <span>{name} AI 일치도</span>
-        <b>{r ? pct(r.agree) : '–'}</b>
-        {r && band
-          ? <em>평점 {r.rating.toFixed(0)} <span class={'rc-tier ' + band.cls}>({band.name})</span><br />악수 {r.badN} · {r.n}수</em>
+        <span>{name} 일치율</span>
+        <b>{r ? pct1(r.agree) : '–'}</b>
+        {r
+          ? <em>악수율 {pct1(r.bad)} ({r.badN}번) · {r.n}수{band && <><br /><span class={'rc-tier ' + band.cls}>{band.name} 수준</span></>}</em>
           : <em>고를 수가 없었어요</em>}
       </div>
     );
   };
-  return <div class="kyoku-rating">{cell('이번 국', ratingOf(k))}{cell(gameName, g)}</div>;
+  return <div class="kyoku-rating">{cell('이번 국', ratingOf(k), false)}{cell(gameName, g, true)}</div>;
+}
+
+/** 등급 평가표. mine: 지금 내 등급 이름 */
+export function GradeTable({ mine }: { mine?: string }) {
+  return (
+    <div class="grade-table">
+      <div class="gt-row head"><span>등급</span><span>일치율</span><span>악수율</span><span>상위</span></div>
+      {[...GRADES].reverse().map((g) => (
+        <div class={'gt-row' + (g.name === mine ? ' on' : '')} key={g.name}>
+          <span class={'rs-band ' + g.cls}>{g.name}</span><span>{g.agree}%</span><span>{g.bad}%</span><span>{g.top}</span>
+        </div>
+      ))}
+      <p class="note small">두 수치를 모두 충족하는 가장 높은 등급이에요. 작혼 등급별로 역산한 추정치이고, 한 반장은 일치율 ±3~4%p, 악수율 ±2%p쯤 흔들려요.</p>
+    </div>
+  );
+}
+
+/** 최근 대국 한 줄: 그 판의 일치율·악수율. onRecalc: 예전 기준 기록을 다시 채점하는 버튼 */
+export function RecentRating({ e, onRecalc, progress, error }: { e: EvalStats | undefined; onRecalc?: () => void; progress?: number | null; error?: string }) {
+  const r = ratingOf(e);
+  const g = r?.current ? gradeOf(r) : null;
+  return (
+    <div class="rr-line">
+      {g && r ? (
+        <>
+          <span>일치율 <b>{pct1(r.agree)}</b></span>
+          <span>악수율 <b class={r.badN ? 'bad' : ''}>{pct1(r.bad)}</b></span>
+          <span class={'rc-tier ' + g.cls}>{g.name}</span>
+        </>
+      ) : progress != null ? (
+        <span>다시 채점하는 중… {pct(progress)}</span>
+      ) : (
+        <>
+          <span class="dim">{error || (r ? '예전 기준 기록' : 'AI 평가 없음')}</span>
+          {onRecalc && <button class="rv-btn" onClick={onRecalc}>일치율·악수율 계산</button>}
+        </>
+      )}
+    </div>
+  );
 }

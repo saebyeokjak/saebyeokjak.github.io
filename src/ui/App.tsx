@@ -1,3 +1,5 @@
+import { isCurrent } from '../engine/eval.ts';
+import { RecentRating } from './Rating.tsx';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import {
   GameSession, browserStorage, loadSave, loadHistory, usesMiai, SAVE_KEY,
@@ -321,7 +323,7 @@ function MiaiGetCard() {
           <div class="mg-row">
             <div>
               <div class="mg-title">🧠 MIAI 받기</div>
-              <div class="mg-sub">중급·고수 AI, 추천 1~3순위, 위험패, 복기, AI 평점에 쓰여요. 약 {MODEL_MB}MB · 한 번만 받으면 돼요 (와이파이 권장)</div>
+              <div class="mg-sub">중급·고수 AI, 추천 1~3순위, 위험패, 복기, AI 일치율·악수율에 쓰여요. 약 {MODEL_MB}MB · 한 번만 받으면 돼요 (와이파이 권장)</div>
               {st.status === 'error' && <div class="mg-err">받지 못했어요: {st.error}</div>}
             </div>
             <button class="primary mg-btn" onClick={() => { void miaiHost.load().then(() => setCached(true), () => {}); }}>
@@ -425,6 +427,7 @@ function Home({ save, history, settings, onSeats, onResume, onStart, onProfile, 
                   <span>{LENGTH_LABEL[h.length]}</span>
                   <span class={'r r' + h.rank[0]}>{h.rank[0]}위{h.practice ? ' 💡' : ''}</span>
                   <span>{h.defen[0].toLocaleString('ko-KR')}</span>
+                  {isCurrent(h.eval) && <RecentRating e={h.eval} />}
                 </div>
               ))}
             </div>

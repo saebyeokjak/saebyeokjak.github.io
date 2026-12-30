@@ -145,7 +145,7 @@ export function GameScreen({ session, settings, onSettings, onHome, onFinalChoic
   }
 
   const round = `${model.zhuangfeng}-${model.jushu}-${model.changbang}`;
-  /** 국 결과창: 이번 국과 지금까지 이 대국의 AI 일치도 (MIAI 가 본 수가 있으면 늘 보인다) */
+  /** 국 결과창: 이번 국과 지금까지 이 대국의 AI 일치율 (MIAI 가 본 수가 있으면 늘 보인다) */
   const kyokuLine = <KyokuRatingLine k={session.data.evalKyoku?.find((k) => k.key === round)} game={session.data.eval}
     gameName={session.config.length === 'tonpu' ? '이 동풍전' : '이 반장'} />;
   const sorted = handTiles(model.shoupai[me]);
@@ -509,7 +509,7 @@ function Controls({ pending, human, hw, meldW, portrait, settings, model, me, hi
   order: string[];
   /** 좌하단 빠른 설정 버튼 */
   quick: { k: string; on: boolean; label: string; toggle: () => void }[];
-  /** 대국 중 AI 일치도·평점 (옵션) */
+  /** 대국 중 AI 일치율·악수율 (옵션) */
   rating: preact.JSX.Element | null;
   /** 대기 현황판을 눌러 접었는지 (국이 바뀌어도 유지) */
   waitsFolded: boolean;
@@ -1147,7 +1147,7 @@ function Menu({ settings, onSettings, onClose, onHome, onProfile, opps, names, i
   };
   const toggle = (k: typeof toggleKeys[number]) => onSettings({ ...settings, [k]: !settings[k] });
   const rows: [typeof toggleKeys[number], string][] = [
-    ['tileCorners', '패 모서리 숫자 표시'], ['autoSort', '손패 자동 정렬 (끄면 뽑은 패를 끝에 그대로 둠)'], ['autoHule', '자동 화료'], ['noCall', '울기 안 함 (치·퐁·깡 묻지 않기)'], ['oneTap', '한 번 탭으로 버리기'], ['sound', '효과음'], ['hints', '💡 추천 보기 (연습: 켠 대국은 전적에서 따로)'], ['showShanten', '샹텐 수 보기'], ['showScore', '대기패 점수 미리보기'], ['showDanger', '⚠ 위험패 표시 (연습 · MIAI 모델 필요)'], ['showTsumogiri', '쯔모기리 패 어둡게 표시'], ['showWaits', '텐파이면 내 대기 상태 늘 보기'], ['showRating', '📈 대국 중 AI 일치도·평점 보기 (랭크전 포함)'], ['showOppInfo', '🎭 대국 중 상대 수준·성향 보기'], ['undoButton', '↶ 무르기 버튼 (자유 대국은 쓰면 연습으로 · 랭크전은 그대로 반영)'],
+    ['tileCorners', '패 모서리 숫자 표시'], ['autoSort', '손패 자동 정렬 (끄면 뽑은 패를 끝에 그대로 둠)'], ['autoHule', '자동 화료'], ['noCall', '울기 안 함 (치·퐁·깡 묻지 않기)'], ['oneTap', '한 번 탭으로 버리기'], ['sound', '효과음'], ['hints', '💡 추천 보기 (연습: 켠 대국은 전적에서 따로)'], ['showShanten', '샹텐 수 보기'], ['showScore', '대기패 점수 미리보기'], ['showDanger', '⚠ 위험패 표시 (연습 · MIAI 모델 필요)'], ['showTsumogiri', '쯔모기리 패 어둡게 표시'], ['showWaits', '텐파이면 내 대기 상태 늘 보기'], ['showRating', '📈 대국 중 AI 일치율·악수율 보기 (랭크전 포함)'], ['showOppInfo', '🎭 대국 중 상대 수준·성향 보기'], ['undoButton', '↶ 무르기 버튼 (자유 대국은 쓰면 연습으로 · 랭크전은 그대로 반영)'],
   ];
   return (
     <div class="dialog-back" onClick={onClose}>
@@ -1216,5 +1216,5 @@ function Menu({ settings, onSettings, onClose, onHome, onProfile, opps, names, i
     </div>
   );
 }
-const QUICK_LABEL = { autoHule: '자동 화료', showRating: 'AI 일치도', noCall: '울기 안 함', hints: '추천 보기' } as const;
+const QUICK_LABEL = { autoHule: '자동 화료', showRating: 'AI 일치율', noCall: '울기 안 함', hints: '추천 보기' } as const;
 const toggleKeys = ['tileCorners', 'autoSort', 'autoHule', 'noCall', 'oneTap', 'sound', 'hints', 'showShanten', 'showTsumogiri', 'showScore', 'showDanger', 'showWaits', 'showRating', 'showOppInfo', 'undoButton'] as const;

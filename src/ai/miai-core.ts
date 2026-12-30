@@ -101,7 +101,8 @@ export class MiaiEngine {
     }
   }
 
-  open(seat: number, bot: string, eastOnly: boolean, topK = 8): number {
+  /** topK: 둘 수 있는 수를 모두 받을 만큼 넉넉히 (잘리면 1% 넘는 수가 악수로 잘못 잡힌다) */
+  open(seat: number, bot: string, eastOnly: boolean, topK = 60): number {
     const s = this.withString(bot, (b) =>
       this.wasm._mikiri_session_create_v2(this.model, seat, eastOnly ? 1 : 0, b, topK));
     if (!s) throw new Error(lastError(this.wasm));
