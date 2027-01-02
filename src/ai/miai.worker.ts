@@ -63,16 +63,21 @@ async function dropOld(cache: Cache, url: string) {
 
 async function downloadModel(url: string, id: number): Promise<Uint8Array> {
   let cache: Cache | null = null;
+  let why = '';
   try {
     cache = await caches.open(MODEL_CACHE);
     const hit = await cache.match(url);
     if (hit) {
+      postMessage({ kind: 'source', source: 'saved' });
+      const bytes = new Uint8Array(await hit.arrayBuffer());
       void dropOld(cache, url).catch(() => {});
-      return new Uint8Array(await hit.arrayBuffer());
+      return bytes;
     }
-  } catch {
-    cache = null;
+  } catch (e) {
+    // 저장소는 열렸는데 저장된 모델을 못 읽은 경우에는 새로 받아 덮어쓴다(그러지 않으면 켤 때마다 다시 받는다)
+    why = String(e);
   }
+  postMessage({ kind: 'source', source: 'download' });
   const res = await fetch(url);
   if (!res.ok || !res.body) throw new Error(`모델을 받지 못했습니다 (${res.status})`);
   const total = Number(res.headers.get('content-length')) || 0;
@@ -96,12 +101,14 @@ async function downloadModel(url: string, id: number): Promise<Uint8Array> {
     bytes.set(c, off);
     off += c.byteLength;
   }
-  if (cache) {
+  if (!cache) postMessage({ kind: 'unsaved', reason: why });
+  else {
     try {
       await dropOld(cache, url);
       await cache.put(url, new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } }));
-    } catch {
-      /* 저장 공간이 부족하면 다음에 다시 받는다 */
+    } catch (e) {
+      // 저장 공간이 부족한 경우 등: 이번에는 그대로 쓰고, 다음에 다시 받아야 한다고 알린다
+      postMessage({ kind: 'unsaved', reason: String(e) });
     }
   }
   return bytes;

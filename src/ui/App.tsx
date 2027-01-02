@@ -283,9 +283,15 @@ function Prep({ phase, onDownload, onFallback, onCancel }: {
         )}
         {phase === 'loading' && (
           <>
-            <p class="note">{st.loaded >= st.total * 0.99 ? 'AI 엔진을 켜는 중…' : '모델을 내려받는 중…'}</p>
-            <div class="bar"><div style={{ width: pct + '%' }} /></div>
-            <div class="mb">{(st.loaded / 1048576).toFixed(1)} / {(st.total / 1048576).toFixed(0)} MB</div>
+            <p class="note">{!st.source ? 'AI를 준비하는 중…'
+              : st.source === 'saved' ? '이 기기에 저장된 AI를 켜는 중… (내려받지 않아요)'
+              : st.loaded >= st.total * 0.99 ? 'AI 엔진을 켜는 중…' : '모델을 내려받는 중…'}</p>
+            {st.source === 'download' && (
+              <>
+                <div class="bar"><div style={{ width: pct + '%' }} /></div>
+                <div class="mb">{(st.loaded / 1048576).toFixed(1)} / {(st.total / 1048576).toFixed(0)} MB</div>
+              </>
+            )}
           </>
         )}
         {phase === 'error' && (
@@ -308,6 +314,14 @@ function MiaiGetCard() {
   const [st, setSt] = useState<LoadState>(miaiHost.state);
   useEffect(() => miaiHost.subscribe(setSt), []);
   useEffect(() => { void modelCached().then(setCached); }, []);
+  if (st.unsaved && st.status === 'ready') {
+    return (
+      <section class="card miai-get">
+        <div class="mg-title">MIAI를 이 기기에 저장하지 못했어요</div>
+        <div class="mg-sub">지금은 쓸 수 있지만, 앱을 다시 켜면 또 받아야 해요. 저장 공간을 비우거나, 시크릿 창이 아닌 크롬이나 설치한 앱으로 열어 주세요.</div>
+      </section>
+    );
+  }
   if (cached !== false || st.status === 'ready') return null;
   const pct = Math.min(100, (st.loaded / (st.total || 1)) * 100);
   return (

@@ -12,6 +12,10 @@ export interface LoadState {
   status: 'idle' | 'loading' | 'ready' | 'error';
   loaded: number;
   total: number;
+  /** 모델을 어디서 가져오나: 이 기기에 저장된 것 / 새로 내려받기 (아직 모르면 없음) */
+  source?: 'saved' | 'download';
+  /** 내려받았지만 이 기기에 저장하지 못했다(다음에 켜면 다시 받아야 한다) */
+  unsaved?: boolean;
   error?: string;
   backend?: 'webgpu' | 'wasm';
 }
@@ -74,6 +78,15 @@ class MiaiHost implements MiaiBackend {
         this.initStage = m.stage;
         return;
       }
+      if (m.kind === 'source') {
+        this.set({ source: m.source });
+        return;
+      }
+      if (m.kind === 'unsaved') {
+        this.note('모델을 저장하지 못함: ' + m.reason);
+        this.set({ unsaved: true });
+        return;
+      }
       if (m.kind === 'lost') {
         // GPU 를 빼앗겼다: 답을 기다리지 말고 바로 다시 켠다
         this.stuck('GPU 연결이 끊김: ' + m.reason);
@@ -121,12 +134,14 @@ class MiaiHost implements MiaiBackend {
 
   private async prepare(): Promise<void> {
     const base = new URL(import.meta.env.BASE_URL + 'miai/', document.baseURI);
+    // 저장 공간이 모자랄 때 브라우저가 모델을 지우지 않게 부탁해 둔다
+    navigator.storage?.persist?.().catch(() => {});
     for (;;) {
       const epoch = this.epoch;
       // 다시 켠 뒤에도 또 죽거나 GPU 준비가 멈추면 GPU 를 쓰지 않는다(느려도 계속 MIAI 가 판단한다)
       const gpu = !this.gpuOff && this.quickRestarts < 2 && !new URLSearchParams(location.search).has('cpu');
       this.initStage = 'model';
-      this.set({ status: 'loading', error: undefined });
+      this.set({ status: 'loading', loaded: 0, source: undefined, unsaved: false, error: undefined });
       try {
         const backend = await this.call<string>({
           kind: 'init',
@@ -136,8 +151,6 @@ class MiaiHost implements MiaiBackend {
           gpu,
         });
         this.set({ status: 'ready', loaded: this.state.total, backend: backend as any });
-        // 저장 공간이 모자랄 때 브라우저가 모델을 지우지 않게 부탁해 둔다
-        navigator.storage?.persist?.().catch(() => {});
         return;
       } catch (e) {
         if (e instanceof InitStuck) {
