@@ -267,7 +267,17 @@ function Prep({ phase, onDownload, onFallback, onCancel }: {
 }) {
   const [st, setSt] = useState<LoadState>(miaiHost.state);
   useEffect(() => miaiHost.subscribe(setSt), []);
+  // 저장된 모델을 켤 때는 창을 띄우지 않는다. 유난히 오래 걸릴 때만 멈춘 것으로 보이지 않게 알린다
+  const quiet = phase === 'loading' && st.source !== 'download';
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    setLate(false);
+    if (!quiet) return;
+    const t = setTimeout(() => setLate(true), 4000);
+    return () => clearTimeout(t);
+  }, [quiet]);
   const pct = Math.min(100, (st.loaded / (st.total || 1)) * 100);
+  if (quiet && !late) return <div class="dialog-back quiet" />; // 두 번 눌리지 않게 막기만 한다
   return (
     <div class="dialog-back">
       <div class="dialog prep">
@@ -283,8 +293,7 @@ function Prep({ phase, onDownload, onFallback, onCancel }: {
         )}
         {phase === 'loading' && (
           <>
-            <p class="note">{!st.source ? 'AI를 준비하는 중…'
-              : st.source === 'saved' ? '이 기기에 저장된 AI를 켜는 중… (내려받지 않아요)'
+            <p class="note">{st.source !== 'download' ? 'AI를 켜는 중…'
               : st.loaded >= st.total * 0.99 ? 'AI 엔진을 켜는 중…' : '모델을 내려받는 중…'}</p>
             {st.source === 'download' && (
               <>

@@ -262,6 +262,7 @@ body.show-corners .tile:not(.side) .glyph { transform: translate(6%, 7%) scale(0
   z-index: 20;
   animation: fade 0.2s;
 }
+.dialog-back.quiet { background: none; backdrop-filter: none; animation: none; }
 @keyframes fade { from { opacity: 0; } }
 .dialog {
   width: min(94vw, 560px);
